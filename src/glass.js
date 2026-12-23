@@ -1,11 +1,12 @@
 // Живое лобовое: хлопья прилипают, тают, ползут от ветра и сливаются, дворники их стирают.
 // Всё считается в координатах стекла: x поперёк машины, s вверх по стеклу, в метрах.
 import * as T from 'three';
+import { LITE } from './perf.js';
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
-const STROKE = 1.5, MAX = 720, TRAILS = 900, FW = 1024, FH = 640;
+const STROKE = 1.5, MAX = LITE ? 420 : 720, TRAILS = LITE ? 420 : 900, FW = LITE ? 640 : 1024, FH = LITE ? 400 : 640;
 
 // Гладкая поверхность по вершинам модели: у каждой машины свой изгиб стекла
-function fit(pos) {
+function fit(pos, index) {
   let lo = null, hi = null; const n = pos.count, P = []; for (let i = 0; i < n; i++) P.push([pos.getX(i), pos.getY(i), pos.getZ(i)]);
   const mid = P.filter(p => Math.abs(p[0]) < .22); for (const p of mid) { if (!lo || p[1] < lo[1]) lo = p; if (!hi || p[1] > hi[1]) hi = p; }
   const L = Math.hypot(hi[1] - lo[1], hi[2] - lo[2]), uy = (hi[1] - lo[1]) / L, uz = (hi[2] - lo[2]) / L, ny = uz, nz = -uy, basis = (x, s) => [1, s, s * s, x * x, x * x * s, x ** 4];
@@ -14,7 +15,16 @@ function fit(pos) {
   for (let i = 0; i < K; i++) A[i][i] += 1e-7;
   for (let i = 0; i < K; i++) { let m = i; for (let j = i + 1; j < K; j++) if (Math.abs(A[j][i]) > Math.abs(A[m][i])) m = j; [A[i], A[m]] = [A[m], A[i]]; for (let j = 0; j < K; j++) if (j !== i) { const f = A[j][i] / A[i][i]; for (let k = i; k <= K; k++) A[j][k] -= f * A[i][k]; } }
   const c = A.map((r, i) => r[K] / r[i]), S = Math.max(...flat.map(p => p[1])), low = Math.max(...flat.filter(p => p[1] < S * .35).map(p => Math.abs(p[0]))), top = Math.max(...flat.filter(p => p[1] > S * .85).map(p => Math.abs(p[0])));
-  return { flat, S, low, top, at(x, s, h, out, i) { const b = basis(x, s); let d = h; for (let k = 0; k < K; k++) d += c[k] * b[k]; out[i] = x; out[i + 1] = lo[1] + uy * s + ny * d; out[i + 2] = lo[2] + uz * s + nz * d; }, ny, nz, uy, uz };
+  // Поправка к гладкой форме по настоящим треугольникам стекла: щётка лежит на нём, а не рядом
+  const NX = 61, NS = 41, X = Math.max(...flat.map(p => Math.abs(p[0]))), fix = new Float32Array(NX * NS), have = new Uint8Array(NX * NS), poly = (x, s) => { const b = basis(x, s); let d = 0; for (let k = 0; k < K; k++) d += c[k] * b[k]; return d; }, gx = i => (i / (NX - 1) * 2 - 1) * X, gs = j => j / (NS - 1) * S;
+  for (let q = 0; q < index.count; q += 3) {
+    const [A, B, C] = [0, 1, 2].map(k => flat[index.getX(q + k)]), D = (B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1]); if (Math.abs(D) < 1e-9) continue; const lim = (k, n, f) => [Math.max(0, Math.floor(f(Math.min(A[k], B[k], C[k])))), Math.min(n - 1, Math.ceil(f(Math.max(A[k], B[k], C[k]))))];
+    const [i0, i1] = lim(0, NX, v => (v / X + 1) / 2 * (NX - 1)), [j0, j1] = lim(1, NS, v => v / S * (NS - 1));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = gx(i), s = gs(j), u = ((x - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (s - A[1])) / D, w = ((B[0] - A[0]) * (s - A[1]) - (x - A[0]) * (B[1] - A[1])) / D; if (u < -.02 || w < -.02 || u + w > 1.02) continue; const h = A[2] + u * (B[2] - A[2]) + w * (C[2] - A[2]) - poly(x, s), o = j * NX + i; if (!have[o] || h > fix[o]) { fix[o] = h; have[o] = 1; } }
+  }
+  for (let pass = 0; pass < NX && have.includes(0); pass++) { const was = have.slice(); for (let j = 0; j < NS; j++) for (let i = 0; i < NX; i++) { const o = j * NX + i; if (was[o]) continue; let a = 0, n = 0; for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const p = i + u, q = j + v; if (p >= 0 && q >= 0 && p < NX && q < NS && was[q * NX + p]) { a += fix[q * NX + p]; n++; } } if (n) { fix[o] = a / n; have[o] = 1; } } }
+  const bend = (x, s) => { const u = clamp((x / X + 1) / 2, 0, .9999) * (NX - 1), v = clamp(s / S, 0, .9999) * (NS - 1), i = u | 0, j = v | 0, a = u - i, b = v - j, o = j * NX + i; return (fix[o] * (1 - a) + fix[o + 1] * a) * (1 - b) + (fix[o + NX] * (1 - a) + fix[o + NX + 1] * a) * b; };
+  return { flat, S, low, top, at(x, s, h, out, i) { const d = h + poly(x, s) + bend(x, s); out[i] = x; out[i + 1] = lo[1] + uy * s + ny * d; out[i + 2] = lo[2] + uz * s + nz * d; }, ny, nz, uy, uz };
 }
 
 const NOISE = 'float h1(vec2 p){p=fract(p*vec2(127.31,311.77));p+=dot(p,p+34.23);return fract(p.x*p.y);}vec2 h2(vec2 p){float n=h1(p);return vec2(n,h1(p+n+7.1));}float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1.,0.)),f.x),mix(h1(i+vec2(0.,1.)),h1(i+vec2(1.,1.)),f.x),f.y);}';
@@ -24,9 +34,13 @@ let noiseT = null; const noise = () => { if (noiseT) return noiseT; const d = ne
 const NTEX = 'uniform sampler2D nt;float h1(vec2 p){return texture2D(nt,(p+.5)/256.).r;}vec2 h2(vec2 p){return texture2D(nt,(p+.5)/256.).gb;}float vn(vec2 p){return texture2D(nt,p/256.).r;}';
 
 export function createGlass(renderer, model) {
-  const src = model.N['wind~glass'].geometry, F = fit(src.attributes.position), W = F.low + .02, S = F.S + .02;
+  const src = model.N['wind~glass'].geometry, F = fit(src.attributes.position, src.index), W = F.low + .02, S = F.S + .02;
   const wipers = [{ x: -.62 * F.low, s: -.035, r0: .13 * F.low, r1: F.low, a: .055, w: 1.72 }, { x: .16 * F.low, s: -.03, r0: .10 * F.low, r1: .79 * F.low, a: .045, w: 1.98 }];
   for (const b of wipers) b.r1 = Math.min(b.r1, F.S * .91);
+
+  // Стекло наклонено к водителю, и правый дворник с его места кажется вертикальным. Подбираю размах, чтобы вверху щётки шли параллельно
+  { const e = model.eye, q = [0, 0, 0], see = (b, ang, r) => { F.at(b.x + Math.cos(ang) * r, b.s + Math.sin(ang) * r, .01, q, 0); const y = q[1] - e.y, z = q[2] - e.z, c = Math.cos(.115), s = Math.sin(.115), d = -(z * c - y * s); return [(q[0] - e.x) / d, (y * c + z * s) / d]; }, tilt = (b, w) => { const [x0, y0] = see(b, b.a + w, b.r0 + .05), [x1, y1] = see(b, b.a + w, b.r1); return Math.atan2(y1 - y0, x1 - x0); };
+    const [L, P] = wipers, aim = tilt(L, L.w); let best = 9; for (let w = 1.7; w <= 2.62; w += .01) { const d = Math.abs(tilt(P, w) - aim); if (d < best) { best = d; P.w = w; } } }
 
   // --- Плёнка воды: все капли рисуются в одну небольшую картинку ---
   const film = new T.WebGLRenderTarget(FW, FH, { depthBuffer: false }), fs = new T.Scene(), fc = new T.Camera(), N = MAX + TRAILS;
@@ -78,16 +92,22 @@ void main(){
 
   // --- Сами щётки: поводок, каркас, резинка. Гнутся по стеклу ---
   const steel = new T.MeshStandardMaterial({ color: '#17181b', roughness: .45, metalness: .5, emissive: '#0c0d10', side: T.DoubleSide }), rub = new T.MeshStandardMaterial({ color: '#060607', roughness: .85, side: T.DoubleSide });
-  for (const b of wipers) {
-    b.parts = []; const L = b.r1 - b.r0, m = (b.r0 + b.r1) / 2;
-    const bar = (mat, x0, x1, off, w0, w1, h0, h1, n) => { const q = new T.BoxGeometry(1, 1, 1, n, 1, 1), p = q.attributes.position, t = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { const u = p.getX(i) + .5; t[i * 3] = x0 + (x1 - x0) * u; t[i * 3 + 1] = off(u) + p.getY(i) * (w0 + (w1 - w0) * u); t[i * 3 + 2] = p.getZ(i) > 0 ? h1 : h0; } p.setUsage(T.DynamicDrawUsage); const o = new T.Mesh(q, mat); o.frustumCulled = false; o.layers.set(1); model.body.add(o); b.parts.push({ q, t, n0: q.attributes.normal.array.slice() }); };
+  const bars = []; for (const b of wipers) {
+     const L = b.r1 - b.r0, m = (b.r0 + b.r1) / 2;
+    const bar = (mat, x0, x1, off, w0, w1, h0, h1, n) => { const q = new T.BoxGeometry(1, 1, 1, n, 1, 1), p = q.attributes.position, t = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { const u = p.getX(i) + .5; t[i * 3] = x0 + (x1 - x0) * u; t[i * 3 + 1] = off(u) + p.getY(i) * (w0 + (w1 - w0) * u); t[i * 3 + 2] = p.getZ(i) > 0 ? h1 : h0; } p.setUsage(T.DynamicDrawUsage); bars.push({ q, t, mat, b }); };
     bar(rub, b.r0, b.r1, () => 0, .006, .006, .001, .011, 14); bar(steel, b.r0 + .01, b.r1 - .01, () => 0, .011, .011, .011, .017, 14); bar(steel, m - L * .27, m + L * .27, () => 0, .014, .014, .017, .024, 8);
     bar(steel, -.02, m + .012, u => .020 * Math.sin(u * 3.0), .026, .013, .024, .034, 8); bar(steel, -.022, .022, () => 0, .044, .044, -.01, .036, 1);
   }
-  const pose = k => { for (const b of wipers) { const a = b.a + b.w * k, c = Math.cos(a), s = Math.sin(a); for (const { q, t, n0 } of b.parts) { const p = q.attributes.position, n = q.attributes.normal; for (let i = 0; i < p.count; i++) { const r = t[i * 3], o = t[i * 3 + 1]; F.at(b.x + c * r - s * o, b.s + s * r + c * o, t[i * 3 + 2], p.array, i * 3); const x = n0[i * 3], y = n0[i * 3 + 1], z = n0[i * 3 + 2], sy = s * x + c * y; n.setXYZ(i, c * x - s * y, F.uy * sy + F.ny * z, F.uz * sy + F.nz * z); } p.needsUpdate = n.needsUpdate = true; } } };
+  // Обе щётки одной сеткой на материал: четыре отправки в видеокарту за кадр вместо двадцати
+  const packs = [rub, steel].map(mat => {
+    const L = bars.filter(q => q.mat === mat), n = L.reduce((a, q) => a + q.t.length / 3, 0), t = new Float32Array(n * 3), n0 = new Float32Array(n * 3), who = new Uint8Array(n), ix = []; let at = 0;
+    for (const { q, t: tt, b } of L) { t.set(tt, at * 3); n0.set(q.attributes.normal.array, at * 3); who.fill(wipers.indexOf(b), at, at + tt.length / 3); for (const v of q.index.array) ix.push(v + at); at += tt.length / 3; q.dispose(); }
+    const g = new T.BufferGeometry(); for (const k of ['position', 'normal']) g.setAttribute(k, new T.BufferAttribute(new Float32Array(n * 3), 3).setUsage(T.DynamicDrawUsage)); g.setIndex(ix); const o = new T.Mesh(g, mat); o.frustumCulled = false; o.layers.set(1); model.body.add(o); return { g, t, n0, who, n };
+  });
+  const pose = k => { const cs = wipers.map(b => Math.cos(b.a + b.w * k)), sn = wipers.map(b => Math.sin(b.a + b.w * k)); for (const { g, t, n0, who, n } of packs) { const p = g.attributes.position, q = g.attributes.normal; for (let i = 0; i < n; i++) { const w = who[i], b = wipers[w], c = cs[w], s = sn[w], r = t[i * 3], o = t[i * 3 + 1]; F.at(b.x + c * r - s * o, b.s + s * r + c * o, t[i * 3 + 2], p.array, i * 3); const x = n0[i * 3], y = n0[i * 3 + 1], z = n0[i * 3 + 2], sy = s * x + c * y; q.setXYZ(i, c * x - s * y, F.uy * sy + F.ny * z, F.uz * sy + F.nz * z); } p.needsUpdate = q.needsUpdate = true; } };
 
   // --- Капли ---
-  const drops = [], trails = [], grid = new Int16Array(120 * 90); let on = true, start = -99, prev = -108, t = 0, load = 0, carry = 0, slushAt = 0, moving = true;
+  const drops = [], trails = [], grid = new Int16Array(120 * 90); let odd = false, on = true, start = -99, prev = -108, t = 0, load = 0, carry = 0, slushAt = 0, moving = true;
   const wide = s => F.low + (F.top - F.low) * clamp(s / F.S, 0, 1);
   const put = (x, s, r, ice, melt) => { if (drops.length >= MAX || s < 0 || s > F.S || Math.abs(x) > wide(s)) return; drops.push({ x, s, r, ice, melt, vx: 0, vs: 0, lx: x, ls: s, g: .6 + Math.random() * .8, q: Math.random() * 6.28, life: 6 + Math.random() * 5, st: 1 }); load += r * r; };
   const flake = ice => { const s = Math.random() * F.S; put((Math.random() * 2 - 1) * F.low, s, .0019 + .0062 * Math.random() ** 2.4, ice, .5 + Math.random() * 1.1); };
@@ -137,7 +157,7 @@ void main(){
     // inside: видно ли стекло изнутри; снаружи считаем только щётки
     update(dt, c, inside, glow) {
       api.splat = 0; pane.visible = inside; if (dt > .0005) { step(dt, c); const k = phase(t - start); if (k > 0 || moving) { pose(k); moving = k > 0; } }
-      if (!inside) return; U.el.value = t - start; U.gap.value = Math.max(STROKE, start - prev); U.rate.value = .35 + Math.min(1.4, c.speed / 18); U.glow.value += (glow - U.glow.value) * .12; draw();
+      if (!inside) return; U.el.value = t - start; U.gap.value = Math.max(STROKE, start - prev); U.rate.value = .35 + Math.min(1.4, c.speed / 18); U.glow.value += (glow - U.glow.value) * .12; if (!LITE || (odd = !odd)) draw();
     },
   };
   clear(); pose(0); return api;

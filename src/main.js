@@ -9,7 +9,7 @@ import { createAudio } from './audio.js';
 import { createDamage } from './damage.js';
 import { createLife } from './life.js';
 import { createPhone } from './phone.js';
-import { createClock, chunk, warm } from './perf.js';
+import { createClock, chunk, warm, LITE } from './perf.js';
 import { createTilt } from './tilt.js';
 import { createGlass } from './glass.js';
 import { createWeather } from './weather.js';
@@ -26,14 +26,16 @@ const CARS = [{ id: 'e55', n: 'E55 AMG', load: loadE55, txt: 'V8 с компре
 async function rig(id) { if (rigs[id]) return rigs[id]; const m = await CARS.find(q => q.id === id).load(); m.glass = createGlass(renderer, m); m.root.visible = false; scene.add(m.root); m.root.traverse(o => { if (o.isMesh || o.isSprite) o.layers.set(1); }); const d = createDamage({ scene, model: m, ground, sound: (p, ev) => audio.wreck(p, ev) }); m.lamp = d.st.lamp; return rigs[id] = { model: m, dmg: d }; }
 let which = CARS.some(q => q.id === save.car) ? save.car : 'e55', { model, dmg } = await rig(which); model.root.visible = true; audio.engine(which);
 const spawn = () => { const c = createCar(...SPAWN); c.spec = SPECS[which]; return c; };
-let car = spawn(), mode = 'menu', dsc = save.dsc !== false, inside = !!save.inside, W = 1, H = 1, turned = false, dprMax = Math.min(devicePixelRatio || 1, 2), prMax = dprMax, pr = prMax, cut = 0, y = 0;
+let car = spawn(), mode = 'menu', dsc = save.dsc !== false, inside = !!save.inside, W = 1, H = 1, turned = false, dprMax = Math.min(devicePixelRatio || 1, LITE ? 1.6 : 2), prMax = dprMax, pr = prMax, lvl = 0, y = 0;
 
+// Ступени чёткости: спускаемся, пока езда не станет ровной
+const STEP = [1, .84, .70, .58];
 // Если телефон держат вертикально, поворачиваем всю игру сами
 function resize() {
   const w = innerWidth, h = innerHeight; turned = h > w && matchMedia('(pointer:coarse)').matches; W = turned ? h : w; H = turned ? w : h; $('menu').classList.toggle('low', H < 440);
   Object.assign($('game').style, { width: W + 'px', height: H + 'px', transform: turned ? `translateX(${w}px) rotate(90deg)` : '' });
   // Большое окно на ретине: считаем не больше 2,4 млн точек, на глаз разницы нет, а кадр вдвое легче
-  prMax = Math.min(dprMax, Math.max(1, Math.sqrt(2.4e6 / (W * H)))); pr = Math.max(Math.min(prMax, 1), prMax - cut);
+  prMax = Math.min(dprMax, Math.max(1, Math.sqrt(2.4e6 / (W * H)))); pr = Math.max(Math.min(prMax, .8), prMax * STEP[lvl]);
   renderer.setPixelRatio(pr); renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize); resize();
@@ -43,6 +45,8 @@ life.onfix = () => { model.lamp = dmg.st.lamp; $('fix').hidden = true; };
 const local = e => turned ? [e.clientY, innerWidth - e.clientX] : [e.clientX, e.clientY];
 
 // --- Управление ---
+// Пять ступеней: сколько пикселей пальца и сколько градусов наклона нужно на полный руль
+const SENS = [[92, 40], [68, 28], [48, 19], [36, 13], [26, 9]], sens = () => clamp(save.sens ?? 2, 0, 4);
 const touch = { steer: null, sx: 0, s: 0, gas: new Map(), brk: new Set(), hnd: new Set() }, keys = new Set();
 const pedal = (id, on, off) => { const el = $(id); const up = e => { off(e); el.classList.toggle('on', touch[id].size > 0); }; el.style.pointerEvents = 'auto'; el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); try { el.setPointerCapture(e.pointerId); } catch { } on(e); el.classList.add('on'); }); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('lostpointercapture', up); return el; };
 // Газ по высоте пальца: верх педали в пол, низ четверть
@@ -50,22 +54,33 @@ const gasAt = e => { const el = $('gas'), v = clamp(1 - ((local(e)[1] - el.offse
 pedal('gas', gasAt, e => { touch.gas.delete(e.pointerId); if (!touch.gas.size) $('gas').style.setProperty('--f', 0); }).addEventListener('pointermove', e => { if (touch.gas.has(e.pointerId)) gasAt(e); });
 pedal('brk', e => touch.brk.add(e.pointerId), e => touch.brk.delete(e.pointerId)); pedal('hnd', e => touch.hnd.add(e.pointerId), e => touch.hnd.delete(e.pointerId));
 $('game').addEventListener('pointerdown', e => { if (mode !== 'run' || e.pointerType === 'mouse' || touch.steer !== null || e.target.closest('button')) return; const [x] = local(e); if (x > W * .5) return; touch.steer = e.pointerId; touch.sx = x; touch.s = 0; $('wheel').classList.add('on'); });
-addEventListener('pointermove', e => { if (e.pointerId !== touch.steer) return; const [x] = local(e), r = 78; touch.s = clamp((x - touch.sx) / r, -1, 1); if (Math.abs(x - touch.sx) > r) touch.sx = x - Math.sign(x - touch.sx) * r; });
+addEventListener('pointermove', e => { if (e.pointerId !== touch.steer) return; const [x] = local(e), r = SENS[sens()][0]; touch.s = clamp((x - touch.sx) / r, -1, 1); if (Math.abs(x - touch.sx) > r) touch.sx = x - Math.sign(x - touch.sx) * r; });
 for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => { if (e.pointerId === touch.steer) { touch.steer = null; touch.s = 0; $('wheel').classList.remove('on'); } });
 for (const n of ['touchmove', 'gesturestart', 'contextmenu']) document.addEventListener(n, e => e.preventDefault(), { passive: false });
-addEventListener('keydown', e => { if (e.repeat) return; if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (e.code === 'KeyP' || e.code === 'Tab') { e.preventDefault(); if (mode !== 'menu') life.toggle(); return; } if (e.code === 'Escape' && mode === 'sheet') { life.toggle(); return; } if (mode === 'sheet') return; if (mode === 'menu') { if (e.code === 'Enter' && !$('go').hidden && document.activeElement !== $('go')) go(); return; } document.body.classList.add('keys'); keys.add(e.code); ({ KeyT: toggleDsc, KeyC: view, KeyM: radio, KeyR: reset, KeyF: fix, KeyE: wipe })[e.code]?.(); });
+addEventListener('keydown', e => { if (e.repeat) return; if (!$('setup').hidden) { if (e.code === 'Escape') setup(false); return; } if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (e.code === 'KeyP' || e.code === 'Tab') { e.preventDefault(); if (mode !== 'menu') life.toggle(); return; } if (e.code === 'Escape' && mode === 'sheet') { life.toggle(); return; } if (mode === 'sheet') return; if (mode === 'menu') { if (e.code === 'Enter' && !$('go').hidden && document.activeElement !== $('go')) go(); return; } document.body.classList.add('keys'); keys.add(e.code); ({ KeyT: toggleDsc, KeyC: view, KeyM: radio, KeyR: reset, KeyF: fix, KeyE: wipe })[e.code]?.(); });
 addEventListener('keyup', e => keys.delete(e.code));
 const release = () => { keys.clear(); touch.gas.clear(); $('gas').style.setProperty('--f', 0); touch.brk.clear(); touch.hnd.clear(); touch.steer = null; touch.s = 0; document.querySelectorAll('.on').forEach(n => n.classList.remove('on')); };
 addEventListener('blur', release); document.addEventListener('visibilitychange', () => { release(); document.hidden ? audio.suspend() : mode === 'run' && audio.resume(); });
 const k = (...c) => c.some(x => keys.has(x)) ? 1 : 0;
 function input() {
   if (tilt.on && touch.steer === null) touch.s = tilt.value; const ks = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'), s = touch.s;
-  return { steer: ks || Math.sign(s) * Math.abs(s) ** 1.35, digital: !!keys.size, gas: Math.max(k('KeyW', 'ArrowUp'), ...[...touch.gas.values()].map(g => g[1]), 0), brake: Math.max(k('KeyS', 'ArrowDown'), +(touch.brk.size > 0)), hand: Math.max(k('Space'), +(touch.hnd.size > 0)) };
+  return { steer: ks || Math.sign(s) * Math.abs(s) ** 1.12, digital: !!keys.size, gas: Math.max(k('KeyW', 'ArrowUp'), ...[...touch.gas.values()].map(g => g[1]), 0), brake: Math.max(k('KeyS', 'ArrowDown'), +(touch.brk.size > 0)), hand: Math.max(k('Space'), +(touch.hnd.size > 0)) };
 }
 // --- Руль пальцем или наклоном ---
-const tilt = createTilt({ turned: () => turned, want: () => !!save.tilt, setWant: v => { save.tilt = v; store(); }, say: t => { $('tiltmsg').textContent = t; if (mode === 'run' && t) life.toast(t); }, show: () => showTilt() });
+const tilt = createTilt({ turned: () => turned, full: () => SENS[sens()][1], want: () => !!save.tilt, setWant: v => { save.tilt = v; store(); }, say: t => { $('tiltmsg').textContent = t; if (mode === 'run' && t) life.toast(t); }, show: () => showTilt() });
 function showTilt() { $('tiltbox').hidden = !tilt.possible; for (const b of $('tilt').children) b.setAttribute('aria-pressed', !!save.tilt === (b.dataset.t === '1')); }
 $('tilt').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.t === '1') tilt.start(); else { tilt.stop(); touch.s = 0; } }; showTilt(); if (tilt.possible) tilt.resume();
+function showSens() { [...$('sens').children].forEach((n, i) => n.classList.toggle('full', i <= sens())); $('less').disabled = sens() === 0; $('more').disabled = sens() === 4; $('senst').textContent = ['Очень мягко', 'Мягко', 'Чутко', 'Резко', 'Очень резко'][sens()]; }
+const turnSens = d => { save.sens = clamp(sens() + d, 0, 4); store(); showSens(); }; $('less').onclick = () => turnSens(-1); $('more').onclick = () => turnSens(1); showSens();
+let wasRun = false;
+function setup(open) { if (open === !$('setup').hidden || open && mode === 'sheet') return; if (open) { wasRun = mode === 'run'; release(); if (wasRun) { mode = 'sheet'; audio.siren(0); } } else if (wasRun) mode = 'run'; document.body.classList.toggle('sheet', open && wasRun); $('setup').hidden = !open; showFull(); }
+$('setm').onclick = $('set').onclick = () => setup(true); $('setok').onclick = () => setup(false);
+// --- На весь экран: где браузер умеет, сразу, на айфоне через иконку на экране «Домой» ---
+const page = document.documentElement, goFull = page.requestFullscreen || page.webkitRequestFullscreen, alone = () => navigator.standalone || ['standalone', 'fullscreen'].some(q => matchMedia(`(display-mode:${q})`).matches) || !!(document.fullscreenElement || document.webkitFullscreenElement);
+const HOWTO = 'Safari не даёт сайтам убирать вкладки. Нажми «Поделиться» → «На экран Домой», потом запусти игру с иконки: вкладок и адреса не будет.';
+function showFull() { $('full').hidden = alone() || !tilt.possible && !goFull; $('fullm').hidden = $('full').hidden || !tilt.possible; if (alone()) $('fulltxt').textContent = ''; }
+async function full() { if (!goFull) { setup(true); $('fulltxt').textContent = HOWTO; return; } try { await goFull.call(page, { navigationUI: 'hide' }); try { await screen.orientation.lock('landscape'); } catch { } } catch { setup(true); $('fulltxt').textContent = HOWTO; } showFull(); }
+$('full').onclick = $('fullm').onclick = full; for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(n, () => { showFull(); resize(); }); showFull();
 // --- Кнопки ---
 function view() { inside = !inside; save.inside = inside; store(); model.cockpit(inside); $('wip').hidden = !inside; camT = null; }
 function toggleDsc() { dsc = !dsc; save.dsc = dsc; store(); showDsc(); }
@@ -96,7 +111,7 @@ async function pick(id) {
 const weather = createWeather(scene);
 function glassy(dt) {
   const on = inside && mode !== 'menu', G = model.glass; let d = 1e9; if (on) for (const [x, z] of world.lampPos) { const q = (x - car.x) ** 2 + (z - car.z) ** 2; if (q < d) d = q; }
-  G.lite = cut > .3; G.update(dt, car, on, 1 / (1 + d / 90)); if (G.stroke) audio.wiper(inside); if (G.splat && inside) audio.splat(G.splat);
+  G.lite = LITE || lvl > 1; G.update(dt, car, on, 1 / (1 + d / 90)); if (G.stroke) audio.wiper(inside); if (G.splat && inside) audio.splat(G.splat);
 }
 // --- Следы шин ---
 const tracks = createTracks(scene);
@@ -136,9 +151,9 @@ function cams(dt, now) {
   if (Math.abs(V.fov - fov) > .02) { V.fov = fov; V.updateProjectionMatrix(); } smokeM.uniforms.h.value = H * pr / (2 * Math.tan(V.fov * Math.PI / 360));
 }
 // Зеркала: один дешёвый кадр назад, через раз
-const rear = new T.PerspectiveCamera(20, 4, .3, 110); let odd = 0;
+const rear = new T.PerspectiveCamera(20, 4, .3, LITE ? 75 : 110); let odd = 0;
 function mirrors() {
-  if (mode === 'menu' || !inside || (odd = !odd)) return; const s = Math.sin(car.psi), c = Math.cos(car.psi);
+  if (mode === 'menu' || !inside || (odd = (odd + 1) % (LITE ? 3 : 2))) return; const s = Math.sin(car.psi), c = Math.cos(car.psi);
   rear.position.set(car.x - s * 2.6, y + 1.15, car.z + c * 2.6); rear.rotation.set(-.05, Math.PI - car.psi, 0, 'YXZ'); renderer.setRenderTarget(model.mirrorT); renderer.render(scene, rear); renderer.setRenderTarget(null);
 }
 // --- Очки ---
@@ -156,19 +171,20 @@ function tick(dt, now, inp) {
   const g = ground(car.x, car.z); if (Math.abs(g - y) > .03 && car.speed > 3) car.pitchV += (g - y) * dt * 60; y = ease(y, g + car.bank * .13, 13, dt);
   if (world.update(car, dt)) audio.cone(); tracks.add(car, model.dim); smokes(dt); model.sync(car, y); model.setRadio(audio.title); audio.update(car, inside); score(dt);
 }
-// Если снижение чёткости не ускорило игру, значит кадры ограничил сам телефон (экономия заряда): возвращаем чёткость
-let before = 0, late = 0, locked = false;
+// Ровные 30 кадров, которым чёткость не помогла: это сам телефон бережёт заряд. Тогда возвращаем картинку
+let locked = false, again = false, seen = 0;
 function quality(fps, slow) {
-  if (locked) return; if (before && fps < before * 1.1 && slow > late * .6 - 1) { cut = 0; locked = true; resize(); return; }
-  if ((fps < 48 || slow > 5) && pr > Math.max(1, prMax * .72)) { before = fps; late = slow; cut += .2; resize(); } else before = 0;
+  if (locked || seen++ < 1) return; if (lvl > 1 && fps > 27 && fps < 32 && slow < 3) { lvl = 0; locked = again = true; return; }
+  if ((fps < 53 || slow > 5) && lvl < STEP.length - 1) { lvl++; again = true; }
 }
 function frame(now) {
   requestAnimationFrame(frame); const raw = (now - last) / 1000; last = now; const dt = clock(raw);
   if (mode === 'sheet') { car.gas = 0; audio.update(car, inside); } else { tick(dt, now, mode === 'run' ? input() : IDLE); if (mode === 'run') life.update(dt, now); } { const on = mode === 'sheet' && !$('phone').hidden; phone.update(on, W, H); model.holdPhone(phone.k > .02); } cams(mode === 'sheet' ? .0001 : dt, now);
+  if (!$('setup').hidden) $('demo').style.transform = `rotate(${(tilt.on ? tilt.value : 0) * 110}deg)`;
   if (mode === 'run') { text('kmh', String(Math.round(car.speed * 3.6))); text('gear', car.reversing ? 'R' : String(car.gear)); text('radio', audio.title); $('dsc').classList.toggle('work', car.dscWork > .4 && now % 240 < 130); $('speed').style.opacity = inside ? 0 : 1; $('rpm').firstChild.style.transform = `scaleX(${car.rpm / (car.spec.redline + 100)})`; $('wheel').firstChild.style.transform = `rotate(${touch.s * 110}deg)`; }
-  { const d = mode === 'sheet' ? 0 : dt; world.snow(camera); weather.update(camera, car, model.dim, y, d, H * pr, (model.lamp.hl + model.lamp.hr) / 2); glassy(d); } cull(camera.position.x, camera.position.z); mirrors(); renderer.render(scene, camera); phone.render();
+  { const d = mode === 'sheet' ? 0 : dt; world.snow(camera); weather.update(camera, car, model.dim, y, d, H * pr, (model.lamp.hl + model.lamp.hr) / 2); glassy(d); } if (again) { again = false; resize(); } cull(camera.position.x, camera.position.z); mirrors(); renderer.render(scene, camera); phone.render();
   // Не тянет: снижаем разрешение, а не плавность
   if (raw < .2 && mode === 'run') { if (frames && raw > ft / frames * 1.6) slow++; ft += raw; if (++frames === 90) { quality(90 / ft, slow); frames = ft = slow = 0; } }
 }
 model.sync(car, 0); warm(renderer, scene, camera); showCar(); $('go').hidden = false; requestAnimationFrame(frame);
-window.game = { cull, weather, glassy, get mode() { return mode; }, pick, get which() { return which; }, get car() { return car; }, set car(c) { car = c; }, tick, cams, renderer, scene, camera, get model() { return model; }, world, go, view, get dmg() { return dmg; }, fix, life, stats: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, carTris: model.tris, pr }) };
+window.game = { cull, weather, glassy, get mode() { return mode; }, pick, get which() { return which; }, get car() { return car; }, set car(c) { car = c; }, tick, cams, renderer, scene, camera, get model() { return model; }, world, go, view, get dmg() { return dmg; }, fix, life, stats: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, carTris: model.tris, pr, lvl }) };

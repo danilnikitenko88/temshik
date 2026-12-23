@@ -1,0 +1,1 @@
+{"name":"Темщик","short_name":"Темщик","lang":"ru","start_url":"./","scope":"./","display":"fullscreen","display_override":["fullscreen","standalone"],"orientation":"landscape","background_color":"#07070b","theme_color":"#07070b","icons":[{"src":"assets/icon.png","sizes":"512x512","type":"image/png","purpose":"any"}]}

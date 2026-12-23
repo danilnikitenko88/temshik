@@ -1,5 +1,7 @@
 // Плавность: ровное время кадра, город по участкам, прогрев видеокарты
 import * as T from 'three';
+// Телефон или планшет: другой бюджет
+export const LITE = matchMedia('(pointer:coarse)').matches;
 
 // Метки кадров дрожат на 1-2 мс. Ведём время по среднему шагу, а накопленную разницу отдаём понемногу.
 export function createClock() {
@@ -27,7 +29,7 @@ export function chunk(scene, cell = 146) {
     for (const q of parts) { const m = new T.Mesh(q, o.material); m.layers.mask = o.layers.mask; m.renderOrder = o.renderOrder; m.matrixAutoUpdate = false; o.parent.add(m); all.push([m, q.boundingSphere.center.x, q.boundingSphere.center.z, q.boundingSphere.radius, far]); }
     o.parent.remove(o);
   }
-  return (x, z) => { for (const a of all) a[0].visible = Math.hypot(a[1] - x, a[2] - z) - a[3] < a[4]; };
+  return (x, z) => { for (const a of all) a[0].visible = Math.hypot(a[1] - x, a[2] - z) - a[3] < a[4] * (LITE ? .8 : 1); };
 }
 
 // Один невидимый кадр со всеми объектами: шейдеры, текстуры и сетки уходят в видеокарту до старта, а не посреди заезда

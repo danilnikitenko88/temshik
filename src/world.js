@@ -6,6 +6,7 @@ import { buildSnow } from './snow.js';
 import { KIT, MIX, LOTS, SIGNS } from './city.js';
 import { fleet, KINDS } from './cars.js';
 import { PLACES } from './temki.js';
+import { LITE } from './perf.js';
 let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 const canvas = (w, h, f, srgb = true) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); if (srgb) t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; return t; };
 const GAP = 11;
@@ -201,7 +202,7 @@ export function buildWorld(scene) {
   const heaps = [], spotsXZ = Object.values(PLACES); for (const [cx, cz] of cells) for (let i = 0, n = 0; i < 24 && n < 4; i++) { const r = 1.8 + rnd() * 1.6, x = cx + (rnd() - .5) * 104, z = cz + (rnd() - .5) * 104; if (hitR(x, z, r + 1) || onLane(x, z, r + .4) || spotsXZ.some(p => Math.hypot(p[1] - x, p[2] - z) < 12) || heaps.some(h => Math.hypot(h[0] - x, h[1] - z) < 12)) continue; heaps.push([x, z, r]); n++; }
   buildSnow(scene, heaps, rnd);
   // Припаркованные машины: рисуются только ближайшие
-  const PK = [12, 10, 5], pf = KINDS.map((k, i) => fleet(scene, k, PK[i])), byKind = KINDS.map((_, i) => parked.filter(p => p.k === i)), po = new T.Object3D(); let pT = 0;
+  const PK = LITE ? [7, 6, 3] : [12, 10, 5], pf = KINDS.map((k, i) => fleet(scene, k, PK[i])), byKind = KINDS.map((_, i) => parked.filter(p => p.k === i)), po = new T.Object3D(); let pT = 0;
   const showParked = car => byKind.forEach((l, i) => { for (const p of l) p.d = (p.x - car.x) ** 2 + (p.z - car.z) ** 2; l.sort((a, b) => a.d - b.d); for (let q = 0; q < PK[i]; q++) { const p = l[q]; if (p) { po.position.set(p.x, .12, p.z); po.rotation.set(0, -p.psi, 0); po.updateMatrix(); pf[i].set(q, po.matrix); pf[i].color(q, p.c); } } pf[i].flush(); });
   solids.lanes = lanes; index(solids);
 

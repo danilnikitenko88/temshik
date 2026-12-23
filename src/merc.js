@@ -1,6 +1,7 @@
 // E55 AMG W211. Модель кузова и салона: «Mersedes-Benz E55 W211», автор Black Snow
 // (sketchfab.com/BlackSnow02), лицензия CC Attribution 4.0. Облегчена и разобрана на узлы для игры.
 import * as T from 'three';
+import { LITE } from './perf.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lerp, box } from './car.js';
@@ -93,9 +94,10 @@ float scr = smoothstep(.66, .98, vD * .70 + sn(vec2(vSp.y * 60., vSp.x * 7. + vS
   if (CL.back) { const q = new T.Mesh(new T.ShapeGeometry(new T.Shape(CL.back.map(q => new T.Vector2(...q)))), new T.MeshBasicMaterial({ color: '#08080a' })); q.position.z = -.003; cluster.add(q); }
   const pos = (px, py) => [(px / CL.px[0] - .5) * CW, (.5 - py / CL.px[1]) * CH, .006], needle = (px, py, from, len) => { const g = new T.Group(); g.add(new T.Mesh(new T.BoxGeometry(len, .0034, .002).translate(from + len / 2, 0, 0), new T.MeshBasicMaterial({ color: CL.hand || '#f2300c' }))); g.position.set(...pos(px, py)); cluster.add(g); return g; };
   const nSpeed = needle(...CL.speed.slice(0, 4)), nRpm = needle(...CL.rpm.slice(0, 4));
-  const [dispT, dg] = cv(256, 192, () => { }); const disp = new T.Mesh(new T.PlaneGeometry(CL.dw || .066, (CL.dw || .066) * .75), new T.MeshBasicMaterial({ map: dispT, transparent: true })); disp.position.set(...pos(...CL.disp)); disp.position.z = .003; cluster.add(disp); let dShown = '';
+  const [dispT, dg] = cv(256, 192, () => { }); const disp = new T.Mesh(new T.PlaneGeometry(CL.dw || .066, (CL.dw || .066) * .75), new T.MeshBasicMaterial({ map: dispT, transparent: true })); disp.position.set(...pos(...CL.disp)); disp.position.z = .003; cluster.add(disp); let dShown = '', dAt = 0;
   const [lampT] = cv(128, 64, (g) => { g.fillStyle = '#08080a'; g.fillRect(0, 0, 128, 64); g.fillStyle = '#ffae20'; g.textAlign = 'center'; g.font = 'bold 27px Arial'; g.fillText(CL.esp, 64, 29); g.fillText('OFF', 64, 57); }); const lamp = new T.Mesh(new T.PlaneGeometry(.030, .015), new T.MeshBasicMaterial({ map: lampT })); lamp.position.set(...pos(...CL.lamp)); lamp.visible = false; cluster.add(lamp);
   const [radioT, rg] = cv(...S.radio.px, () => { }); const radio = new T.Mesh(new T.PlaneGeometry(...S.radio.size), new T.MeshBasicMaterial({ map: radioT })); radio.position.set(...S.radio.at); radio.rotation.set(S.radio.tilt, S.radio.yaw || 0, 0, 'YXZ'); cabin.add(radio);
+  for (const q of [dispT, radioT]) { q.generateMipmaps = false; q.minFilter = T.LinearFilter; }
   const mirror = (g, u0, u1, x, y, s, rx, ry) => { const p = g.attributes.position, uv = g.attributes.uv || g.setAttribute('uv', new T.BufferAttribute(new Float32Array(p.count * 2), 2)).attributes.uv; g.computeBoundingBox(); const b = g.boundingBox; for (let i = 0; i < p.count; i++) uv.setXY(i, 1 - lerp(u0, u1, (p.getX(i) - b.min.x) / (b.max.x - b.min.x)), (p.getY(i) - b.min.y) / (b.max.y - b.min.y)); const m = new T.Mesh(g, mirrorM); m.position.set(x, y, -s); m.rotation.set(rx, ry, 0, 'ZYX'); body.add(m); mirrors.push(m); };
   S.mirrors(mirror, N);
   // Руль из модели, крутится вокруг своей оси
@@ -126,14 +128,14 @@ float scr = smoothstep(.66, .98, vD * .70 + sn(vec2(vSp.y * 60., vSp.x * 7. + vS
   let radioText = '', cab = false; const ang = (f, a0, a1) => -Math.PI * lerp(a0, a1, Math.max(0, Math.min(1, f)));
   const api = {
     root, body, tris, M, N, parts, wheels, lamp: { hl: 1, hr: 1, tl: 1, tr: 1 }, mirrorT, mirrors, id: S.id, dim: { ...S.dim, front: -WL.front, rear: WL.rear, track: WL.track }, paints: S.paints, eye: new T.Vector3(...S.eye),
-    paint(hex) { M.paint.color.set(hex); }, holdPhone(on) { hands[1].h.visible = hands[1].arm.visible = !on; }, cockpit(on) { cab = on; wind.visible = !on; M.glass.opacity = on ? .10 : .62; },
+    paint(hex) { M.paint.color.set(hex); }, holdPhone(on) { hands[1].h.visible = hands[1].arm.visible = !on && cab; }, cockpit(on) { cab = on; for (const w of wheels) w.pivot.visible = !on; for (const k in N) if (k.startsWith('trunk~')) N[k].visible = !on; for (const q of hands) q.h.visible = q.arm.visible = on; if (LITE) for (const k of ['console', 'but', 'mike', 'plastic', 'dash', 'door']) if (N[k]) N[k].visible = on; wind.visible = !on; M.glass.opacity = on ? .10 : LITE ? .80 : .62; },
     setRadio(text) { if (text === radioText) return; radioText = text; S.radio.draw(rg, text); radioT.needsUpdate = true; },
     sync(c, y) {
       root.position.set(c.x, y, c.z); root.rotation.y = -c.psi; body.rotation.set(c.pitch, 0, c.roll); body.position.y = -Math.abs(c.roll) * .12; cabin2.sync(body);
       for (const w of wheels) { if (w.front) w.pivot.rotation.y = -c.delta; w.spin.rotation.x = (w.front ? c.spinF : c.spinR) * -w.d; }
       lamp.visible = !c.dsc || (c.dscWork > .4 && performance.now() % 240 < 130); if (cab) { sw.rotation.z = -c.delta * 7.5; aim(-c.delta * 2.2); } M.paint.userData.snow.value += ((c.speed < 3 ? .62 : c.speed < 14 ? .42 : .12) - M.paint.userData.snow.value) * .0016;
       nSpeed.rotation.z = ang(c.speed * 3.6 / CL.speed[4], ...CL.speed[5]); nRpm.rotation.z = ang(c.rpm / 7000, ...CL.rpm[4]);
-      const t = Math.round(c.speed * 3.6) + '|' + (c.reversing ? 'R' : 'D' + c.gear); if (cab && t !== dShown) { dShown = t; const [a, b] = t.split('|'); dg.clearRect(0, 0, 256, 192); dg.fillStyle = CL.ink || '#fff'; dg.textAlign = 'center'; dg.font = 'bold 84px Arial'; dg.fillText(a, 128, 92); dg.font = 'bold 50px Arial'; dg.fillStyle = CL.ink || '#ffd6a0'; dg.fillText(b, 128, 160); dispT.needsUpdate = true; }
+      const t = Math.round(c.speed * 3.6) + '|' + (c.reversing ? 'R' : 'D' + c.gear); if (cab && t !== dShown && performance.now() - dAt > 110) { dShown = t; dAt = performance.now(); const [a, b] = t.split('|'); dg.clearRect(0, 0, 256, 192); dg.fillStyle = CL.ink || '#fff'; dg.textAlign = 'center'; dg.font = 'bold 84px Arial'; dg.fillText(a, 128, 92); dg.font = 'bold 50px Arial'; dg.fillStyle = CL.ink || '#ffd6a0'; dg.fillText(b, 128, 160); dispT.needsUpdate = true; }
       const br = c.reversing ? 0 : c.brake, Lm = api.lamp; headF[0].visible = !cab && !!Lm.hl; headF[1].visible = !cab && !!Lm.hr; tailF[0].visible = !cab && !!Lm.tl; tailF[1].visible = !cab && !!Lm.tr;
       { const one = Lm.hl + Lm.hr, x = one === 1 ? (Lm.hl ? -.55 : .55) : 0; spot.intensity = [0, 150, 290][one]; spot.position.x = x; spot.target.position.x = x * 1.6; } M.tail.emissiveIntensity = .45 + 1.9 * br; M.rev.emissiveIntensity = c.reversing ? 3 : .05; brakeL.intensity = ((cab ? 0 : 1) * 1.2 + (cab ? 1.5 : 7) * br) * (Lm.tl + Lm.tr) / 2; for (const f of tailF) f.scale.setScalar(.5 + .7 * br);
     },

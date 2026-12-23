@@ -55,14 +55,14 @@ export function createTracks(scene, N = 5600) {
   const P = new Float32Array(N * 12), C = new Float32Array(N * 16), U = new Float32Array(N * 8), Q = new Float32Array(N * 12), ix = new Uint32Array(N * 6); for (let i = 0; i < N; i++) { ix.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 1, i * 4 + 3, i * 4 + 2], i * 6); for (let k = 0; k < 4; k++) Q[i * 12 + k * 3 + 1] = 1; }
   const b = new T.BufferGeometry(), A = (n, a, s) => { const q = new T.BufferAttribute(a, s); if (n !== 'normal') q.setUsage(T.DynamicDrawUsage); b.setAttribute(n, q); return q; }, ap = A('position', P, 3), ac = A('color', C, 4), au = A('uv', U, 2); A('normal', Q, 3); b.setIndex(new T.BufferAttribute(ix, 1));
   const m = new T.Mesh(b, new T.MeshLambertMaterial({ map: t, vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4 })); m.frustumCulled = false; m.renderOrder = 2; scene.add(m);
-  let n = 0, last = null, run = 0;
+  let n = 0, top = 0, last = null, run = 0; b.setDrawRange(0, 0);
   return { cut() { last = null; }, add(c, dim) {
     const s = Math.sin(c.psi), q = Math.cos(c.psi), loose = clamp01((ground(c.x, c.z) - .02) / .09), slide = clamp01((c.slipR - .8) / 4), turn = Math.sin(c.delta || 0);
     const now = [[-dim.rear, -1, slide], [-dim.rear, 1, slide], [dim.front, -1, clamp01((c.slipF - .8) / 4)], [dim.front, 1, clamp01((c.slipF - .8) / 4)]].map(([f, d, k], i) => { const x = c.x + s * f + q * d * dim.track, z = c.z - q * f + s * d * dim.track; return { x, z, a: Math.min(.95, .30 + loose * .45 + k * .4) * (i > 1 ? .8 : 1), w: .19 + loose * .03 + k * .05 }; });
     if (!last) { last = now; return; } const d = Math.hypot(now[0].x - last[0].x, now[0].z - last[0].z), d2 = Math.hypot(now[2].x - last[2].x, now[2].z - last[2].z), D = Math.max(d, d2); if (D < .42) return; if (D < 4) { const v0 = run; run += D / .62; now.forEach((e, i) => {
       const l = last[i], dx = e.x - l.x, dz = e.z - l.z, L = Math.hypot(dx, dz); if (L < .05) { return; } const px = -dz / L, pz = dx / L; e.px = px; e.pz = pz; const ox = l.px ?? px, oz = l.pz ?? pz, h0 = ground(l.x, l.z) + .016, h1 = ground(e.x, e.z) + .016;
       P.set([l.x - ox * l.w, h0, l.z - oz * l.w, l.x + ox * l.w, h0, l.z + oz * l.w, e.x - px * e.w, h1, e.z - pz * e.w, e.x + px * e.w, h1, e.z + pz * e.w], n * 12); C.set([1, 1, 1, l.a, 1, 1, 1, l.a, 1, 1, 1, e.a, 1, 1, 1, e.a], n * 16); U.set([0, v0, 1, v0, 0, run, 1, run], n * 8);
-      ap.addUpdateRange(n * 12, 12); ac.addUpdateRange(n * 16, 16); au.addUpdateRange(n * 8, 8); n = (n + 1) % N; }); if (run > 4000) run -= 4000; ap.needsUpdate = ac.needsUpdate = au.needsUpdate = true; }
+      ap.addUpdateRange(n * 12, 12); ac.addUpdateRange(n * 16, 16); au.addUpdateRange(n * 8, 8); n = (n + 1) % N; top = Math.max(top, n || N); }); b.setDrawRange(0, top * 6); if (run > 4000) run -= 4000; ap.needsUpdate = ac.needsUpdate = au.needsUpdate = true; }
     last = now;
   } };
 }

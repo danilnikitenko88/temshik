@@ -1,15 +1,15 @@
 // Руление наклоном: телефон крутят, как руль. Считаем, куда смотрит верх мира относительно экрана.
-const RAD = Math.PI / 180, FULL = 34, DEAD = 1.5;
+const RAD = Math.PI / 180, DEAD = .8;
 const NO_APP = 'Здесь датчики закрыты. Открой ссылку в Safari или Chrome, не в приложении Claude.';
 // want: человек выбрал наклон (помним между перезагрузками), say: показать, что происходит
-export function createTilt({ turned, want, setWant, say, show }) {
+export function createTilt({ turned, full, want, setWant, say, show }) {
   let seen = 0, on = false, busy = false, value = 0, perms = null, state = ''; const E = window.DeviceOrientationEvent, Mo = window.DeviceMotionEvent, ask = Mo?.requestPermission || E?.requestPermission;
   const wait = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
   const look = async () => { try { state = String(await perms?.state?.('motion') ?? ''); } catch { state = ''; } return state; };
   const hear = e => {
     if (e.beta == null || e.gamma == null) return; seen = performance.now(); const b = e.beta * RAD, g = e.gamma * RAD, ux = -Math.cos(b) * Math.sin(g), uy = Math.sin(b), o = (screen.orientation?.angle ?? window.orientation ?? 0) * RAD;
     let x = ux * Math.cos(o) - uy * Math.sin(o), y = ux * Math.sin(o) + uy * Math.cos(o); if (turned()) [x, y] = [-y, x]; if (Math.hypot(x, y) < .2) return;
-    const a = Math.atan2(-x, y) / RAD, k = Math.max(0, Math.abs(a) - DEAD) / (FULL - DEAD), w = Math.abs(a) > 120 ? 0 : Math.sign(a) * Math.min(1, k); value += (w - value) * .45;
+    const a = Math.atan2(-x, y) / RAD, k = Math.max(0, Math.abs(a) - DEAD) / (full() - DEAD), w = Math.abs(a) > 120 ? 0 : Math.sign(a) * Math.min(1, k); value += (w - value) * .65;
   };
   async function listen() {
     seen = 0; removeEventListener('deviceorientation', hear); addEventListener('deviceorientation', hear); for (let i = 0; i < 20 && !seen; i++) await new Promise(r => setTimeout(r, 100));
@@ -25,7 +25,7 @@ export function createTilt({ turned, want, setWant, say, show }) {
         if (need) {
           say('Разреши игре датчики движения. Страница перезагрузится, это нормально.'); await wait(perms.request(['motion']), 60000); await look();
           if (state === 'denied') { say('Доступ запрещён. Его можно вернуть в меню страницы, пункт Permissions.'); return false; }
-          if (ask) { say('Почти готово. Нажми «Наклоном телефона» ещё раз.'); return false; }
+          if (ask) { say('Почти готово. Нажми «Наклоном» ещё раз.'); return false; }
         } else if (ask) {
           const r = Mo?.requestPermission ? Mo.requestPermission() : E.requestPermission(); say('Телефон спросит доступ к движению, нажми «Разрешить».'); if (await wait(r, 60000) !== 'granted') { if (await listen()) { say('Наклон работает. Крути телефон, как руль.'); return true; } say('Телефон не дал доступ. Закрой вкладку, открой ссылку заново и нажми «Разрешить».'); return false; }
         }

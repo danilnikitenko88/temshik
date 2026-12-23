@@ -1,7 +1,8 @@
 // Снегопад навстречу и снежная крошка из-под колёс
 import * as T from 'three';
+import { LITE } from './perf.js';
 export function createWeather(scene) {
-  const N = 1500, g = new T.InstancedBufferGeometry(), seed = new Float32Array(N * 4); for (let i = 0; i < N * 4; i++) seed[i] = Math.random();
+  const N = LITE ? 900 : 1500, g = new T.InstancedBufferGeometry(), seed = new Float32Array(N * 4); for (let i = 0; i < N * 4; i++) seed[i] = Math.random();
   g.setAttribute('position', new T.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.setAttribute('seed', new T.InstancedBufferAttribute(seed, 4)); g.instanceCount = N;
   const U = { t: { value: 0 }, px: { value: .002 }, c: { value: new T.Vector3() }, car: { value: new T.Vector3() }, f: { value: new T.Vector2(0, -1) }, vel: { value: new T.Vector3() }, len: { value: new T.Vector2(-2.2, 2.5) }, beam: { value: 1 } };
   const m = new T.Mesh(g, new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: U, vertexShader: `
