@@ -12,6 +12,12 @@ export function v12Wave(d, sr, NC, cyc, load) {
   for (let k = 0; k < len; k++) { const x = k / len * NC, c = x | 0, f = x - c, i = f * N | 0, m = f * f * (3 - 2 * f), a = bank[seq[c % NC]], z = bank[seq[(c + 1) % NC]]; d[k] = a[i] * (1 - m) + z[i] * m; }
   let e = 0; for (const v of d) e += v * v; e = Math.sqrt(e / len); for (let k = 0; k < len; k++) d[k] *= .3 / e;
 }
+// Плавно вести ручку к значению. Каждый кадр новую команду не шлю и старые убираю: в Safari они могут копиться
+const state = new WeakMap();
+function glide(p, v, t, k) {
+  let q = state.get(p); if (!q) state.set(p, q = { a: p.value, v: p.value, t: -9, k: .05 }); if (t - q.t < .045 || Math.abs(v - q.v) <= Math.abs(q.v) * .003 + 1e-5) return;
+  const now = q.v + (q.a - q.v) * Math.exp(-Math.max(0, t - q.t) / q.k); k = Math.max(k, .04); p.cancelScheduledValues(0); p.setValueAtTime(now, t); p.setTargetAtTime(v, t, k); q.a = now; q.v = v; q.t = t; q.k = k;
+}
 export function createAudio() {
   let A = null, master, eng, sq, wind, music, kind = 'e55', own = [], cur = 0, src = null, station = 0, timer = 0, nextT = 0, beat = 0, token = 0;
   const names = ['ТЕМА FM', 'НОЧЬ FM', 'ВЫКЛ'];
@@ -47,7 +53,7 @@ export function createAudio() {
     const loop = (type, f, Q) => { const n = A.createBufferSource(); n.buffer = nb; n.loop = true; const b = A.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = Q; const g = G(0); n.connect(b).connect(g); n.start(); return { b, g }; };
     tuneEngine(); sq = [loop('bandpass', 820, .7), loop('bandpass', 2400, .9)]; wind = loop('lowpass', 480, .4); music = G(.5); play();
   };
-  const tuneEngine = () => { if (!eng) return; const b = kind === 'e38'; eng.g8.gain.value = b ? 0 : 1; eng.eg.disconnect(); if (!b) eng.eg.connect(master); eng.v12.g12.disconnect(); if (b) eng.v12.g12.connect(master); if (!b) eng.v12.g12.gain.setTargetAtTime(0, A.currentTime, .03); eng.pops = 0; };
+  const tuneEngine = () => { if (!eng) return; const b = kind === 'e38'; eng.g8.gain.value = b ? 0 : 1; eng.eg.disconnect(); if (!b) eng.eg.connect(master); eng.v12.g12.disconnect(); if (b) eng.v12.g12.connect(master); if (!b) glide(eng.v12.g12.gain, 0, A.currentTime, .03); eng.pops = 0; };
   // --- Радио ---
   const env = (g, t, a, d) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(a, t + .004); g.gain.exponentialRampToValueAtTime(.0001, t + d); };
   const tone = (t, f, d, a, type, f2, cut) => { const o = A.createOscillator(), g = A.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + .09); env(g, t, a, d); let n = o; if (cut) { const l = A.createBiquadFilter(); l.frequency.value = cut; o.connect(l); n = l; } n.connect(g).connect(music); o.start(t); o.stop(t + d + .05); };
@@ -93,7 +99,7 @@ export function createAudio() {
     // Сирена: громкость по расстоянию
     siren(k) {
       if (!A) return; if (!eng.siren) { const o = A.createOscillator(), l = A.createOscillator(), lg = A.createGain(), f = A.createBiquadFilter(), g = A.createGain(); o.type = 'square'; o.frequency.value = 950; l.type = 'triangle'; l.frequency.value = 2.6; lg.gain.value = 330; l.connect(lg).connect(o.frequency); f.type = 'bandpass'; f.frequency.value = 1300; f.Q.value = .8; g.gain.value = 0; o.connect(f).connect(g).connect(master); o.start(); l.start(); eng.siren = g; }
-      eng.siren.gain.setTargetAtTime(k * .13, A.currentTime, .12);
+      glide(eng.siren.gain, k * .13, A.currentTime, .12);
     },
     honk(k) { if (!A) return; const m = music, t = A.currentTime; music = master; for (const f of [392, 494]) tone(t, f, .45, .10 * k, 'sawtooth', 0, 1500); music = m; },
     // Дворники: резина туда и обратно, стук на развороте, моторчик
@@ -112,21 +118,21 @@ export function createAudio() {
     cone() { if (!A) return; const m = music; music = master; tone(A.currentTime, 210, .1, .4, 'triangle', 90); music = m; },
     update(c, inside) {
       if (!A) return; const t = A.currentTime, rev = c.rpm / 6500, load = c.gas * (c.dscWork > .4 ? .7 : 1);
-      const big = kind === 'e38'; eng.v8.playbackRate.setTargetAtTime(c.rpm / eng.REF, t, .02); eng.drv.gain.setTargetAtTime(.55 + load * 1.5, t, .05); eng.bark.gain.setTargetAtTime(load * 7 * rev, t, .06);
-      eng.lp.frequency.setTargetAtTime((inside ? 330 : 700) + load * (inside ? 900 : 3200) + c.rpm * (inside ? .10 : .22), t, .05); eng.eg.gain.setTargetAtTime((.13 + load * .20 + rev * .10) * (inside ? .9 : 1), t, .05);
+      const big = kind === 'e38'; glide(eng.v8.playbackRate, c.rpm / eng.REF, t, .02); glide(eng.drv.gain, .55 + load * 1.5, t, .05); glide(eng.bark.gain, load * 7 * rev, t, .06);
+      glide(eng.lp.frequency, (inside ? 330 : 700) + load * (inside ? 900 : 3200) + c.rpm * (inside ? .10 : .22), t, .05); glide(eng.eg.gain, (.13 + load * .20 + rev * .10) * (inside ? .9 : 1), t, .05);
       if (big) {
         const v = eng.v12, k = Math.min(1, load * .9 + Math.max(0, rev - .16) * 1.1);
-        for (const l of [v.idle, v.pull]) l.x.playbackRate.setTargetAtTime(c.rpm / eng.REF, t, .04);
-        v.idle.g.gain.setTargetAtTime(Math.sqrt(1 - k), t, .07); v.pull.g.gain.setTargetAtTime(Math.sqrt(k), t, .07); v.pre.gain.setTargetAtTime(.8 + load * 1.1, t, .06);
-        v.low.frequency.setTargetAtTime((inside ? 260 : 340) + load * (inside ? 160 : 420), t, .06); v.top.frequency.setTargetAtTime(inside ? 1100 : 1500 + load * 1500, t, .06); v.f3.gain.setTargetAtTime(load * (inside ? 3 : 6), t, .06);
-        v.ag.gain.setTargetAtTime((.035 + load * .13) * (.3 + rev) * (inside ? .5 : 1), t, .08); v.g12.gain.setTargetAtTime((.16 + load * .20 + rev * .08) * (inside ? .9 : 1), t, .05);
+        for (const l of [v.idle, v.pull]) glide(l.x.playbackRate, c.rpm / eng.REF, t, .04);
+        glide(v.idle.g.gain, Math.sqrt(1 - k), t, .07); glide(v.pull.g.gain, Math.sqrt(k), t, .07); glide(v.pre.gain, .8 + load * 1.1, t, .06);
+        glide(v.low.frequency, (inside ? 260 : 340) + load * (inside ? 160 : 420), t, .06); glide(v.top.frequency, inside ? 1100 : 1500 + load * 1500, t, .06); glide(v.f3.gain, load * (inside ? 3 : 6), t, .06);
+        glide(v.ag.gain, (.035 + load * .13) * (.3 + rev) * (inside ? .5 : 1), t, .08); glide(v.g12.gain, (.16 + load * .20 + rev * .08) * (inside ? .9 : 1), t, .05);
       }
-      for (const [o, k] of eng.wh) o.frequency.setTargetAtTime(Math.max(60, c.rpm / 60 * 23 * k), t, .03); eng.wg.gain.setTargetAtTime((big ? 0 : 1) * load * Math.max(0, rev - .22) * (inside ? .045 : .060), t, .07);
+      for (const [o, k] of eng.wh) glide(o.frequency, Math.max(60, c.rpm / 60 * 23 * k), t, .03); glide(eng.wg.gain, (big ? 0 : 1) * load * Math.max(0, rev - .22) * (inside ? .045 : .060), t, .07);
       // Сброс газа на оборотах: хлопки в выхлоп
       if (!big && eng.gas > .55 && c.gas < .45 && c.rpm > 3400) eng.pops = 3 + Math.random() * 4 | 0; eng.gas = c.gas > eng.gas ? c.gas : eng.gas + (c.gas - eng.gas) * .15;
       if (eng.pops && c.gas < .3 && t > eng.last) { eng.pops--; eng.last = t + .05 + Math.random() * .12; const m = music; music = master; hit(t + .005, 420, .07, (.18 + Math.random() * .22) * (inside ? .55 : 1), 'lowpass'); hit(t + .005, 1500, .03, .10 * (inside ? .4 : 1), 'bandpass'); music = m; }
-      const s = Math.max(0, Math.min(1, (Math.max(c.slipR, c.slipF) - .9) / 4 + c.bank * .6)) * Math.min(1, c.speed / 6 + Math.abs(c.wr) / 90); sq[0].g.gain.setTargetAtTime(s * (inside ? .24 : .4), t, .06); sq[1].g.gain.setTargetAtTime(s * s * (inside ? .14 : .26), t, .06); sq[0].b.frequency.setTargetAtTime(720 + c.speed * 9, t, .1); sq[1].b.frequency.setTargetAtTime(2100 + c.speed * 30, t, .1);
-      wind.g.gain.setTargetAtTime(Math.min(.3, c.speed * c.speed / 5200), t, .1);
+      const s = Math.max(0, Math.min(1, (Math.max(c.slipR, c.slipF) - .9) / 4 + c.bank * .6)) * Math.min(1, c.speed / 6 + Math.abs(c.wr) / 90); glide(sq[0].g.gain, s * (inside ? .24 : .4), t, .06); glide(sq[1].g.gain, s * s * (inside ? .14 : .26), t, .06); glide(sq[0].b.frequency, 720 + c.speed * 9, t, .1); glide(sq[1].b.frequency, 2100 + c.speed * 30, t, .1);
+      glide(wind.g.gain, Math.min(.3, c.speed * c.speed / 5200), t, .1);
     },
   };
 }

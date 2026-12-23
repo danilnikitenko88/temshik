@@ -26,7 +26,7 @@ const CARS = [{ id: 'e55', n: 'E55 AMG', load: loadE55, txt: 'V8 с компре
 async function rig(id) { if (rigs[id]) return rigs[id]; const m = await CARS.find(q => q.id === id).load(); m.glass = createGlass(renderer, m); m.root.visible = false; scene.add(m.root); m.root.traverse(o => { if (o.isMesh || o.isSprite) o.layers.set(1); }); const d = createDamage({ scene, model: m, ground, sound: (p, ev) => audio.wreck(p, ev) }); m.lamp = d.st.lamp; return rigs[id] = { model: m, dmg: d }; }
 let which = CARS.some(q => q.id === save.car) ? save.car : 'e55', { model, dmg } = await rig(which); model.root.visible = true; audio.engine(which);
 const spawn = () => { const c = createCar(...SPAWN); c.spec = SPECS[which]; return c; };
-let car = spawn(), mode = 'menu', dsc = save.dsc !== false, inside = !!save.inside, W = 1, H = 1, turned = false, dprMax = Math.min(devicePixelRatio || 1, LITE ? 1.6 : 2), prMax = dprMax, pr = prMax, lvl = 0, y = 0;
+let car = spawn(), mode = 'menu', dsc = save.dsc !== false, inside = !!save.inside, W = 1, H = 1, turned = false, dprMax = Math.min(devicePixelRatio || 1, LITE ? 1.5 : 2), prMax = dprMax, pr = prMax, lvl = 0, y = 0;
 
 // Ступени чёткости: спускаемся, пока езда не станет ровной
 const STEP = [1, .84, .70, .58];
@@ -73,7 +73,7 @@ $('tilt').onclick = e => { const b = e.target.closest('button'); if (!b) return;
 function showSens() { [...$('sens').children].forEach((n, i) => n.classList.toggle('full', i <= sens())); $('less').disabled = sens() === 0; $('more').disabled = sens() === 4; $('senst').textContent = ['Очень мягко', 'Мягко', 'Чутко', 'Резко', 'Очень резко'][sens()]; }
 const turnSens = d => { save.sens = clamp(sens() + d, 0, 4); store(); showSens(); }; $('less').onclick = () => turnSens(-1); $('more').onclick = () => turnSens(1); showSens();
 let wasRun = false;
-function setup(open) { if (open === !$('setup').hidden || open && mode === 'sheet') return; if (open) { wasRun = mode === 'run'; release(); if (wasRun) { mode = 'sheet'; audio.siren(0); } } else if (wasRun) mode = 'run'; document.body.classList.toggle('sheet', open && wasRun); $('setup').hidden = !open; showFull(); }
+function setup(open) { if (open === !$('setup').hidden || open && mode === 'sheet') return; if (open) { wasRun = mode === 'run'; release(); if (wasRun) { mode = 'sheet'; audio.siren(0); } } else if (wasRun) mode = 'run'; document.body.classList.toggle('sheet', open && wasRun); $('setup').hidden = !open; showFull(); $('smooth').textContent = log.length > 3 ? `Кадров в секунду: в начале ${Math.max(...log.slice(1, 9))}, сейчас ${log.at(-1)}. Чёткость ${4 - lvl} из 4${half ? ', режим 30' : ''}` : ''; }
 $('setm').onclick = $('set').onclick = () => setup(true); $('setok').onclick = () => setup(false);
 // --- На весь экран: где браузер умеет, сразу, на айфоне через иконку на экране «Домой» ---
 const page = document.documentElement, goFull = page.requestFullscreen || page.webkitRequestFullscreen, alone = () => navigator.standalone || ['standalone', 'fullscreen'].some(q => matchMedia(`(display-mode:${q})`).matches) || !!(document.fullscreenElement || document.webkitFullscreenElement);
@@ -153,7 +153,7 @@ function cams(dt, now) {
 // Зеркала: один дешёвый кадр назад, через раз
 const rear = new T.PerspectiveCamera(20, 4, .3, LITE ? 75 : 110); let odd = 0;
 function mirrors() {
-  if (mode === 'menu' || !inside || (odd = (odd + 1) % (LITE ? 3 : 2))) return; const s = Math.sin(car.psi), c = Math.cos(car.psi);
+  if (mode === 'menu' || !inside || (odd = (odd + 1) % (lvl > 1 ? 5 : LITE ? 3 : 2))) return; const s = Math.sin(car.psi), c = Math.cos(car.psi);
   rear.position.set(car.x - s * 2.6, y + 1.15, car.z + c * 2.6); rear.rotation.set(-.05, Math.PI - car.psi, 0, 'YXZ'); renderer.setRenderTarget(model.mirrorT); renderer.render(scene, rear); renderer.setRenderTarget(null);
 }
 // --- Очки ---
@@ -171,20 +171,23 @@ function tick(dt, now, inp) {
   const g = ground(car.x, car.z); if (Math.abs(g - y) > .03 && car.speed > 3) car.pitchV += (g - y) * dt * 60; y = ease(y, g + car.bank * .13, 13, dt);
   if (world.update(car, dt)) audio.cone(); tracks.add(car, model.dim); smokes(dt); model.sync(car, y); model.setRadio(audio.title); audio.update(car, inside); score(dt);
 }
-// Ровные 30 кадров, которым чёткость не помогла: это сам телефон бережёт заряд. Тогда возвращаем картинку
-let locked = false, again = false, seen = 0;
+// Плавность важнее чёткости. Сначала снижаем разрешение, а если и так не тянет (телефон нагрелся), держим ровные 30 вместо рваных 40
+let again = false, seen = 0, bad = 0, good = 0, top = 0, half = false, skip = false, quick = 1; const log = [];
 function quality(fps, slow) {
-  if (locked || seen++ < 1) return; if (lvl > 1 && fps > 27 && fps < 32 && slow < 3) { lvl = 0; locked = again = true; return; }
-  if ((fps < 53 || slow > 5) && lvl < STEP.length - 1) { lvl++; again = true; }
+  if (log.push(Math.round(fps)) > 400) log.splice(1, 1); if (seen++ < 1) return; const aim = half ? 27 : 53, saver = !half && quick > .028;
+  // Телефон сам держит 30 (энергосбережение): чёткость тут не поможет, пока и 30 ровные
+  if (saver && fps > 27) { bad = 0; if (lvl > 1) { lvl = top = 1; again = true; } return; }
+  if (fps < (saver ? 27 : aim) || slow > 5) { good = 0; if (++bad < 2 && fps > aim * .75) return; bad = 0; if (lvl < STEP.length - 1) { lvl++; again = true; } else if (!half && !saver && fps < 50) { half = true; lvl = top = 1; again = true; } }
+  else { bad = 0; if (++good > 20 && lvl > top) { good = 0; top = lvl; lvl--; again = true; } }
 }
 function frame(now) {
-  requestAnimationFrame(frame); const raw = (now - last) / 1000; last = now; const dt = clock(raw);
+  requestAnimationFrame(frame); if (half && (skip = !skip)) return; const raw = (now - last) / 1000; last = now; const dt = clock(raw);
   if (mode === 'sheet') { car.gas = 0; audio.update(car, inside); } else { tick(dt, now, mode === 'run' ? input() : IDLE); if (mode === 'run') life.update(dt, now); } { const on = mode === 'sheet' && !$('phone').hidden; phone.update(on, W, H); model.holdPhone(phone.k > .02); } cams(mode === 'sheet' ? .0001 : dt, now);
   if (!$('setup').hidden) $('demo').style.transform = `rotate(${(tilt.on ? tilt.value : 0) * 110}deg)`;
   if (mode === 'run') { text('kmh', String(Math.round(car.speed * 3.6))); text('gear', car.reversing ? 'R' : String(car.gear)); text('radio', audio.title); $('dsc').classList.toggle('work', car.dscWork > .4 && now % 240 < 130); $('speed').style.opacity = inside ? 0 : 1; $('rpm').firstChild.style.transform = `scaleX(${car.rpm / (car.spec.redline + 100)})`; $('wheel').firstChild.style.transform = `rotate(${touch.s * 110}deg)`; }
   { const d = mode === 'sheet' ? 0 : dt; world.snow(camera); weather.update(camera, car, model.dim, y, d, H * pr, (model.lamp.hl + model.lamp.hr) / 2); glassy(d); } if (again) { again = false; resize(); } cull(camera.position.x, camera.position.z); mirrors(); renderer.render(scene, camera); phone.render();
   // Не тянет: снижаем разрешение, а не плавность
-  if (raw < .2 && mode === 'run') { if (frames && raw > ft / frames * 1.6) slow++; ft += raw; if (++frames === 90) { quality(90 / ft, slow); frames = ft = slow = 0; } }
+  if (raw < .2 && mode === 'run') { quick = Math.min(quick, raw); if (frames && raw > ft / frames * 1.6) slow++; ft += raw; if (++frames === 90) { quality(90 / ft, slow); frames = ft = slow = 0; quick = 1; } }
 }
 model.sync(car, 0); warm(renderer, scene, camera); showCar(); $('go').hidden = false; requestAnimationFrame(frame);
-window.game = { cull, weather, glassy, get mode() { return mode; }, pick, get which() { return which; }, get car() { return car; }, set car(c) { car = c; }, tick, cams, renderer, scene, camera, get model() { return model; }, world, go, view, get dmg() { return dmg; }, fix, life, stats: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, carTris: model.tris, pr, lvl }) };
+window.game = { cull, weather, glassy, get mode() { return mode; }, pick, get which() { return which; }, get car() { return car; }, set car(c) { car = c; }, tick, cams, renderer, scene, camera, get model() { return model; }, world, go, view, get dmg() { return dmg; }, fix, life, stats: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, carTris: model.tris, pr, lvl, half, log }) };

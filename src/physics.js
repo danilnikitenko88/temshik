@@ -32,7 +32,7 @@ export function createCar(x = 0, z = 0, psi = 0) {
     x, z, psi, u: 0, v: 0, r: 0, delta: 0, steer: 0, gas: 0, brake: 0, hand: 0,
     wr: 0, wf: 0, gear: 1, shift: 0, rpm: 650, ax: 0, ay: 0, beta: 0, speed: 0,
     slipR: 0, slipF: 0, roll: 0, pitch: 0, rollV: 0, pitchV: 0, hit: 0, reversing: false,
-    spinF: 0, spinR: 0, health: 1, tune: 1, spec: CAR, grip: 1, pull: 0, impact: null, assist: 1, drift: 0, bank: 0, dsc: true, dscWork: 0,
+    spinF: 0, spinR: 0, health: 1, tune: 1, spec: CAR, grip: 1, pull: 0, impact: null, assist: 1, drift: 0, bank: 0, dsc: true, dscWork: 0, foot: 0, lim: 0,
   };
 }
 
@@ -78,7 +78,9 @@ function substep(c, inp, dt) {
   const lock = 0.085 + 0.54 / (1 + 0.0085 * spd * spd);
   const travel = Math.atan2(c.v + C.a * c.r, Math.max(1, Math.abs(c.u)));
   const sliding = step(0.06, 0.24, Math.abs(c.beta));
-  const help = fwd * (0.18 + 0.72 * sliding) * (0.25 + 0.75 * care);
+  // DSC off и газ нажат: руль сам не выравнивает машину до конца, занос держится, пока держишь газ
+  const keep = c.dsc ? 0 : c.drift * sliding * step(0.3, 0.7, c.gas);
+  const help = fwd * (0.18 + 0.72 * sliding) * (0.25 + 0.75 * care) * (1 - 0.30 * keep);
   // В заносе палец работает мягче, но с запасом хода.
   const want = clamp(c.pull * fwd + help * travel + c.steer * (lock + 0.11 * sliding * fwd), -0.68, 0.68);
   c.delta += clamp(want - c.delta, -C.steerRate * dt, C.steerRate * dt);
@@ -88,12 +90,16 @@ function substep(c, inp, dt) {
   const ratio = c.reversing ? -C.reverse : C.gears[c.gear];
   const wheelRpm = Math.abs(c.wr * ratio) * 9.55;
   if (!c.reversing && c.shift === 0) {
-    const road = Math.max(0, spd) / C.R * 9.55;
-    const drift = Math.abs(c.beta) > 0.2;
-    if (c.gear < 5 && wheelRpm > 6050 * RL && road * C.gears[c.gear] > (drift ? 5200 : 4600) * RL) { c.gear++; c.shift = 0.16 * C.shiftT; }
-    else if (c.gear > 1 && road * C.gears[c.gear - 1] < ((drift ? 3700 : 2300) + 1700 * c.gas) * RL) { c.gear--; c.shift = 0.12 * C.shiftT; }
+    // Автомат смотрит на педаль: чуть нажал, переключает рано, в пол, крутит до отсечки. foot помнит газ, чтобы сброс в повороте не дёргал коробку
+    const road = Math.max(0, spd) / C.R * 9.55, drift = Math.abs(c.beta) > 0.2 || c.hand > 0.1, G = C.gears, f = c.foot;
+    const up = drift ? 6050 : 2300 + 3750 * Math.pow(f, 1.2), down = drift ? 2300 + 1500 * c.gas : 1200 + 2800 * Math.pow(f, 1.5), roll = drift ? Math.max(road, Math.abs(c.wr) * 9.55) : road;
+    if (c.gear < 5 && c.brake < 0.1 && wheelRpm > up * RL && (road * G[c.gear] > up * 0.76 * RL || c.lim > 0.3 && road * G[c.gear + 1] > (c.gear > 1 ? 3200 : 1900) * RL)) { c.gear++; c.shift = 0.16 * C.shiftT; c.lim = 0; }
+    else if (c.gear > 1 && c.hand < 0.1 && roll * G[c.gear - 1] < down * RL) { c.gear--; c.shift = 0.12 * C.shiftT; }
   }
-  c.rpm = ease(c.rpm, clamp(Math.max(C.idle + c.gas * 1500 * (1 - step(0, 5, spd)), wheelRpm), C.idle, C.redline + 100), 18, dt);
+  c.foot = ease(c.foot, c.gas, c.gas > c.foot ? 7 : 0.8, dt); c.lim = c.gas > 0.4 && wheelRpm > 5900 * RL ? c.lim + dt : 0;
+  // На ручнике колёса отцеплены, и мотор крутится от газа вхолостую
+  const free = c.hand > 0.3 && c.shift === 0, revs = free ? C.idle + c.gas * (C.redline * 0.82 - C.idle) : Math.max(C.idle + c.gas * 1500 * (1 - step(0, 5, spd)), wheelRpm);
+  c.rpm = ease(c.rpm, clamp(revs, C.idle, C.redline + 100), free ? 7 : 18, dt);
 
   // Нагрузка на оси
   const fzT = C.mass * 9.81, tr = C.mass * C.h * c.ax / L;
@@ -119,7 +125,9 @@ function substep(c, inp, dt) {
   const spinSlip = Math.sign(ratio) * sxR / C.peakLong, lim = 0.95 + 4 * c.drift, on1 = c.dsc ? 1 : 0;
   const tc = 1 - on1 * step(lim * 0.8, lim * 1.35, spinSlip), abs = 1 - on1 * 0.85 * step(0.9, 1.5, Math.abs(sxF) / C.peakLong) * step(2, 5, spd);
   c.dscWork = ease(c.dscWork, on1 * Math.max((1 - tc) * c.gas, (1 - abs) * c.brake) > 0.12 ? 1 : 0, 14, dt);
-  const drive = tc * c.health * engineTorque(C, c.rpm) * (1 - step(C.vmax - 2, C.vmax, c.u)) * c.gas * ratio * 0.88 * clutch * (c.reversing ? step(-11, -7, c.u) : 1);
+  // В заносе полпедали хватает, чтобы колёса шлифовали: иначе занос гаснет, хотя газ нажат
+  const push = c.reversing ? c.gas : c.gas + (1 - c.gas) * 0.55 * sliding * c.drift * step(0.2, 0.5, c.gas) + 0.45 * keep;
+  const drive = tc * c.health * engineTorque(C, c.rpm) * (1 - step(C.vmax - 2, C.vmax, c.u)) * push * ratio * 0.88 * clutch * (c.reversing ? step(-11, -7, c.u) : 1);
   const drag = -c.wr * (3 + 0.22 * ratio * ratio * (1 - c.gas) * clutch);
   const kF = 1.5 * fzF * C.muF * c.grip / C.peakLong * C.R * C.R / nf;
   const kR = 1.5 * fzR * C.muR * c.grip / C.peakLong * C.R * C.R / nr;
@@ -156,8 +164,8 @@ function substep(c, inp, dt) {
   if (c.assist && !c.reversing && c.u > 0 && over > 0) M += K * Math.sign(c.beta) * Math.min(1, over * 3.2) * 10500 * care * step(1.2, 4, spd) * (1 - 0.6 * c.hand);
   // Газ в заносе толкает по ходу: скорость не умирает.
   if (c.assist && c.gas > 0.2 && sliding > 0 && !c.reversing && c.u > 0.5 && spd < 30) {
-    const push = care * C.mass * (1.7 + 2.2 * (1 - step(6, 14, spd))) * step(1, 3, spd) * c.gas * sliding * (1 - c.hand);
-    X += push * c.u / spd; Y += push * c.v / spd;
+    const along = care * C.mass * (1.7 + 2.2 * (1 - step(6, 14, spd))) * step(1, 3, spd) * c.gas * sliding * (1 - c.hand);
+    X += along * c.u / spd; Y += along * c.v / spd;
   }
   const ax = X / C.mass, ay = Y / C.mass;
   c.u += (ax + c.r * c.v) * dt; c.v += (ay - c.r * c.u) * dt;
