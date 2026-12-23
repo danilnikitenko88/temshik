@@ -6,21 +6,22 @@ import { buildSnow } from './snow.js';
 import { KIT, MIX, LOTS, SIGNS } from './city.js';
 import { fleet, KINDS } from './cars.js';
 import { PLACES } from './temki.js';
-import { LITE } from './perf.js';
+import { LITE, twin, rear } from './perf.js';
 let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 const canvas = (w, h, f, srgb = true) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); if (srgb) t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; return t; };
 const GAP = 11;
 export function buildWorld(scene) {
   const solids = [], sky = new T.Color('#262838');
-  scene.fog = new T.FogExp2(sky, 0.0068); scene.background = sky;
+  scene.fog = new T.FogExp2(sky, 0.0068); scene.background = sky; rear.fog = new T.FogExp2('#2a2836', .010); rear.background = new T.Color('#2a2836');
   scene.add(new T.HemisphereLight('#8e94ac', '#57505a', 1.45));
   const moon = new T.DirectionalLight('#b9c2de', .65); moon.position.set(-60, 90, 40); scene.add(moon);
   const mirrored = new T.Group(); mirrored.scale.y = -1; scene.add(mirrored);
-  const both = m => { m.geometry.isBufferGeometry && m.geometry.attributes.position.count > 400 && !m.isPoints && !m.isInstancedMesh && m.material.side !== T.BackSide ? m.userData.city = 330 : m.userData.far ??= 260; scene.add(m); const k = m.clone(); k.renderOrder = -1; mirrored.add(k); return m; };
+  const both = m => { m.geometry.isBufferGeometry && m.geometry.attributes.position.count > 400 && !m.isPoints && !m.isInstancedMesh && m.material.side !== T.BackSide ? m.userData.city = 330 : m.userData.far ??= 260; scene.add(m); if (!LITE) { const k = m.clone(); k.renderOrder = -1; mirrored.add(k); } return m; };
+  const seen = m => { m.userData.rear = 1; return m; };   // видно в зеркалах
 
   // Небо с заревом города
   const skyT = canvas(4, 256, (g) => { const r = g.createLinearGradient(0, 0, 0, 256); r.addColorStop(0, '#0d0f1a'); r.addColorStop(.5, '#171927'); r.addColorStop(.82, '#2c2937'); r.addColorStop(1, '#493a42'); g.fillStyle = r; g.fillRect(0, 0, 4, 256); });
-  const skies = []; { const m = new T.Mesh(new T.SphereGeometry(700, 24, 12, 0, 7, 0, Math.PI / 2), new T.MeshBasicMaterial({ map: skyT, side: T.BackSide, fog: false, depthWrite: false })); m.frustumCulled = false; const k = m.clone(); k.renderOrder = -1; scene.add(m); mirrored.add(k); skies.push(m, k); }
+  const skies = []; { const m = new T.Mesh(new T.SphereGeometry(700, 24, 12, 0, 7, 0, Math.PI / 2), new T.MeshBasicMaterial({ map: skyT, side: T.BackSide, fog: false, depthWrite: false })); m.frustumCulled = false; const k = m.clone(); k.renderOrder = -1; scene.add(m); if (!LITE) mirrored.add(k); skies.push(m, k); }
 
   // Снег с пятнами наледи: лёд полупрозрачный, снизу лежит отражённый город
   const snowTex = (base, dirt) => canvas(512, 512, (g) => {
@@ -33,7 +34,9 @@ export function buildWorld(scene) {
   const wet = canvas(512, 512, (g) => { g.fillStyle = 'rgb(252,252,252)'; g.fillRect(0, 0, 512, 512); for (let i = 0; i < 26; i++) { const x = rnd() * 512, y = rnd() * 512, r = 18 + rnd() * 62, k = 165 + rnd() * 50 | 0; for (const ox of [-512, 0, 512]) for (const oy of [-512, 0, 512]) { g.save(); g.translate(x + ox, y + oy); g.rotate(i); g.scale(1, .5); const q = g.createRadialGradient(0, 0, r * .35, 0, 0, r); q.addColorStop(0, `rgba(${k},${k},${k},.95)`); q.addColorStop(1, `rgba(${k},${k},${k},0)`); g.fillStyle = q; g.fillRect(-r, -r, 2 * r, 2 * r); g.restore(); } } }, false);
   wet.repeat.set(21, 21);
   const road = new T.Mesh(new T.PlaneGeometry(1700, 1700).rotateX(-Math.PI / 2), new T.MeshLambertMaterial({ map: asphalt, alphaMap: wet, transparent: true}));
-  scene.add(road);
+  // На телефоне отражения города нет: наледь просто темнее, зато город рисуется один раз, а не два
+  if (LITE) { const m = road.material; m.transparent = false; m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <alphamap_fragment>', 'float iceA = texture2D(alphaMap, vAlphaMapUv).g;').replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb = mix(vec3(.024,.022,.036), gl_FragColor.rgb, iceA);'); }; }
+  scene.add(road); twin(road).frustumCulled = false;
 
   // Разметка
   const flat = (w, d, x, z, y = .012, a = 0) => new T.PlaneGeometry(w, d).rotateX(-Math.PI / 2).rotateY(a).translate(x, y, z);
@@ -54,7 +57,7 @@ export function buildWorld(scene) {
   const pave = snowTex('#aeb2bc', '84,88,108'); pave.repeat.set(12, 12);
   const slabM = new T.MeshLambertMaterial({ map: pave }), curbM = new T.MeshLambertMaterial({ color: '#8b90a0' }), white = new T.MeshLambertMaterial({ color: '#b8bcc8' });
   const tops = [], curbs = []; for (const [x, z] of cells) { tops.push(new T.PlaneGeometry(HALF * 2, HALF * 2).rotateX(-Math.PI / 2).translate(x, .12, z)); for (const s of [-1, 1]) curbs.push(new T.BoxGeometry(HALF * 2, .12, .3).translate(x, .055, z + s * (HALF - .15)), new T.BoxGeometry(.3, .12, HALF * 2).translate(x + s * (HALF - .15), .055, z)); }
-  const city = (m, far = 330) => { m.userData.city = far; scene.add(m); return m; }; city(new T.Mesh(mergeGeometries(tops), slabM)); city(new T.Mesh(mergeGeometries(curbs), curbM), 160);
+  const city = (m, far = 330) => { m.userData.city = far; scene.add(m); return m; }; seen(city(new T.Mesh(mergeGeometries(tops), slabM))); city(new T.Mesh(mergeGeometries(curbs), curbM), 160);
   // Мелочи одним махом: цвет в вершинах, материал общий. det освещаются, glo светятся сами
   const det = [], glo = [], tintG = (g, col) => { g.deleteAttribute('uv'); const n = g.attributes.position.count, a = new Float32Array(n * 3), c = new T.Color(col); for (let i = 0; i < n; i++) c.toArray(a, i * 3); g.setAttribute('color', new T.BufferAttribute(a, 3)); return g; };
   const B = (x, y, z, w, h, d, col, to = det) => to.push(tintG(new T.BoxGeometry(w, h, d).translate(x, y, z), col));
@@ -138,10 +141,10 @@ export function buildWorld(scene) {
   for (const s of [-1, 1]) { solids.push({ x0: -700, x1: 700, z0: s > 0 ? EDGE : -EDGE - 60, z1: s > 0 ? EDGE + 60 : -EDGE, h: 1 }, { z0: -700, z1: 700, x0: s > 0 ? EDGE : -EDGE - 60, x1: s > 0 ? EDGE + 60 : -EDGE, h: 1 }); }
   const rail = []; for (const s of [-1, 1]) { cap(0, .85, s * EDGE, EDGE * 2, .2, .09); cap(s * EDGE, .85, 0, .2, EDGE * 2, .09); rail.push(new T.BoxGeometry(EDGE * 2, .34, .1).translate(0, .68, s * EDGE), new T.BoxGeometry(.1, .34, EDGE * 2).translate(s * EDGE, .68, 0)); for (let k = -EDGE; k < EDGE; k += 6) rail.push(new T.BoxGeometry(.1, .8, .1).translate(k, .4, s * EDGE), new T.BoxGeometry(.1, .8, .1).translate(s * EDGE, .4, k)); }
   both(new T.Mesh(mergeGeometries(rail), new T.MeshLambertMaterial({ color: '#8d9298'})));
-  for (const k in bags) if (bags[k].length) both(new T.Mesh(mergeGeometries(bags[k]), F[k]));
+  for (const k in bags) if (bags[k].length) seen(both(new T.Mesh(mergeGeometries(bags[k]), F[k])));
 
-  city(new T.Mesh(mergeGeometries(det), new T.MeshLambertMaterial({ vertexColors: true })), 240); both(new T.Mesh(mergeGeometries(glo), new T.MeshBasicMaterial({ vertexColors: true })));
-  city(new T.Mesh(mergeGeometries(logg), loggM), 280); both(new T.Mesh(mergeGeometries(shops), shopM)); both(new T.Mesh(mergeGeometries(names), nameM));
+  city(new T.Mesh(mergeGeometries(det), new T.MeshLambertMaterial({ vertexColors: true })), 240); seen(both(new T.Mesh(mergeGeometries(glo), new T.MeshBasicMaterial({ vertexColors: true }))));
+  city(new T.Mesh(mergeGeometries(logg), loggM), 280); both(new T.Mesh(mergeGeometries(shops), shopM)); seen(both(new T.Mesh(mergeGeometries(names), nameM)));
 
   // Гаражные ворота
   const gates = []; for (const z of [C - 38, C - 8, C + 22]) for (let i = 0; i < 24; i++) for (const s of [-1, 1]) gates.push(new T.BoxGeometry(3, 2.4, .08).translate(-C - 46 + i * 4, 1.3, z + s * 4.02));
@@ -151,7 +154,7 @@ export function buildWorld(scene) {
   // Вывески
   const sign = (text, color, x, y, z, w, ry = 0) => {
     const h = w * .22, t = canvas(1024, 224, (g) => { g.fillStyle = '#08070a'; g.fillRect(0, 0, 1024, 224); g.strokeStyle = color; g.lineWidth = 8; g.shadowColor = color; g.shadowBlur = 30; g.strokeRect(22, 22, 980, 180); g.font = `900 ${Math.min(150, 1250 / text.length)}px Arial`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = color; g.fillText(text, 512, 118); g.shadowBlur = 8; g.fillStyle = 'rgba(255,255,255,.75)'; g.fillText(text, 512, 118); });
-    const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map: t })); m.position.set(x, y, z); m.rotation.y = ry; m.userData.far = 260; both(m);
+    const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map: t })); m.position.set(x, y, z); m.rotation.y = ry; m.userData.far = 260; seen(both(m));
     const p = new T.Mesh(new T.PlaneGeometry(w * 1.7, w * 1.1).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: pool, color, transparent: true, opacity: .4, blending: T.AdditiveBlending, depthWrite: false })); p.userData.far = 120; p.position.set(x + Math.sin(ry) * w * .35, .16, z + Math.cos(ry) * w * .35); scene.add(p);
   };
   const pool = canvas(128, 128, (g) => { const r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, 'rgba(255,255,255,.9)'); r.addColorStop(.35, 'rgba(255,255,255,.36)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); });
@@ -171,12 +174,12 @@ export function buildWorld(scene) {
     heads.push(new T.BoxGeometry(.28, .08, .7).rotateY(a).translate(x + dx * 2, 7.5, z + dz * 2)); pools.push(flat(23, 23, x + dx * 3, z + dz * 3, .14)); glow.push(x + dx * 2, 7.45, z + dz * 2); solids.push({ x, z, r: .13 });
   }
   const LC = '#ffb163';
-  both(new T.Mesh(mergeGeometries(poles), new T.MeshLambertMaterial({ color: '#41444a'}))); both(new T.Mesh(mergeGeometries(heads), new T.MeshBasicMaterial({ color: '#ffe0b0' })));
-  const pm = new T.Mesh(mergeGeometries(pools), new T.MeshBasicMaterial({ map: pool, color: LC, transparent: true, opacity: .30, blending: T.AdditiveBlending, depthWrite: false })); pm.renderOrder = 3; city(pm, 200);
+  seen(both(new T.Mesh(mergeGeometries(poles), new T.MeshLambertMaterial({ color: '#41444a'})))); seen(both(new T.Mesh(mergeGeometries(heads), new T.MeshBasicMaterial({ color: '#ffe0b0' }))));
+  const pm = new T.Mesh(mergeGeometries(pools), new T.MeshBasicMaterial({ map: pool, color: LC, transparent: true, opacity: .30, blending: T.AdditiveBlending, depthWrite: false })); pm.renderOrder = 3; seen(city(pm, 200));
   const gg = new T.BufferGeometry(); gg.setAttribute('position', new T.Float32BufferAttribute(glow, 3));
-  both(new T.Points(gg, new T.PointsMaterial({ map: pool, color: LC, size: 5.5, transparent: true, opacity: .8, blending: T.AdditiveBlending, depthWrite: false })));
+  { const m = both(new T.Points(gg, new T.PointsMaterial({ map: pool, color: LC, size: 5.5, transparent: true, opacity: .8, blending: T.AdditiveBlending, depthWrite: false }))); m.updateMatrixWorld(); const k = twin(m); k.frustumCulled = false; k.material.size = 3; }
   // Два настоящих источника переезжают к ближайшим фонарям
-  const near = [0, 1].map(() => { const l = new T.PointLight(LC, 0, 26, 1.5); scene.add(l); return { l, i: -1, k: 0 }; });
+  const near = (LITE ? [0] : [0, 1]).map(() => { const l = new T.PointLight(LC, 0, 26, 1.5); scene.add(l); return { l, i: -1, k: 0 }; });
   const lampPos = lamps.map(([x, z, dx, dz]) => [x + dx * 2, z + dz * 2]);
 
   // Контейнеры и отбойники на площадке
@@ -192,12 +195,12 @@ export function buildWorld(scene) {
   const tree = (x, z, H) => { for (let k = 0; k < 4; k++) { const w = H * .27 * (1 - k * .21), y = H * (.12 + k * .21); fir.push(new T.ConeGeometry(w, H * .36, 8, 1, true).translate(x, y + H * .18, z)); firS.push(new T.ConeGeometry(w * .80, H * .27, 8, 1, true).translate(x + .05, y + H * .235, z)); } solids.push({ x, z, r: .3 }); };
   for (const [cx, cz] of cells) for (let i = 0; i < 6; i++) { const a = rnd() < .5, u = (rnd() < .5 ? -1 : 1) * (16 + rnd() * 42), v = (rnd() < .5 ? -1 : 1) * 60.5, x = cx + (a ? u : v), z = cz + (a ? v : u); if (!hitR(x, z, 1.5) && !onLane(x, z, 1)) tree(x, z, 4 + rnd() * 3.5); }
   for (const k in MIX) if (MIX[k] === 'park') { const [i, j] = k.split(',').map(Number); for (let q = 0; q < 46; q++) { const x = i * C + (rnd() - .5) * 116, z = j * C + (rnd() - .5) * 116; if (!hitR(x, z, 3) && !onLane(x, z, 1.4)) tree(x, z, 5 + rnd() * 5); } }
-  city(new T.Mesh(mergeGeometries(fir), new T.MeshLambertMaterial({ color: '#1e3a30' })), 260); for (const g of firS) caps.push(g);
+  seen(city(new T.Mesh(mergeGeometries(fir), new T.MeshLambertMaterial({ color: '#1e3a30' })), 260)); for (const g of firS) caps.push(g);
   city(new T.Mesh(mergeGeometries(caps.map(g => g.index ? g : g)), white), 280);
   city(new T.Mesh(mergeGeometries(wood), new T.MeshLambertMaterial({ color: '#2a2420'})), 140);
 
   // Дороги города и дворов одной сеткой
-  { const m = new T.Mesh(mergeGeometries(ruts), new T.MeshLambertMaterial({ map: rutT, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 })); m.renderOrder = 1; city(m, 300); const k = new T.Mesh(mergeGeometries(lotM), markM); k.renderOrder = 2; city(k, 130); }
+  { const m = new T.Mesh(mergeGeometries(ruts), new T.MeshLambertMaterial({ map: rutT, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 })); m.renderOrder = 1; seen(city(m, 300)); const k = new T.Mesh(mergeGeometries(lotM), markM); k.renderOrder = 2; city(k, 130); }
   // Кучи снега по дворам
   const heaps = [], spotsXZ = Object.values(PLACES); for (const [cx, cz] of cells) for (let i = 0, n = 0; i < 24 && n < 4; i++) { const r = 1.8 + rnd() * 1.6, x = cx + (rnd() - .5) * 104, z = cz + (rnd() - .5) * 104; if (hitR(x, z, r + 1) || onLane(x, z, r + .4) || spotsXZ.some(p => Math.hypot(p[1] - x, p[2] - z) < 12) || heaps.some(h => Math.hypot(h[0] - x, h[1] - z) < 12)) continue; heaps.push([x, z, r]); n++; }
   buildSnow(scene, heaps, rnd);
@@ -220,7 +223,7 @@ export function buildWorld(scene) {
       if ((pT -= dt) < 0) { pT = .5; showParked(car); }
       // ближайшие фонари, со сменой через затухание
       const best = [[1e9, -1], [1e9, -1]]; lampPos.forEach(([x, z], i) => { const d = (x - car.x) ** 2 + (z - car.z) ** 2; if (d < best[0][0]) { best[1] = best[0]; best[0] = [d, i]; } else if (d < best[1][0]) best[1] = [d, i]; });
-      const want = best.map(b => b[1]);
+      const want = best.slice(0, near.length).map(b => b[1]);
       for (const n of near) { const keep = want.includes(n.i); n.k += ((keep ? 1 : 0) - n.k) * Math.min(1, dt * 9); if (!keep && n.k < .06) { const f = want.find(i => !near.some(m => m.i === i)); if (f !== undefined) { n.i = f; n.l.position.set(lampPos[f][0], 7.2, lampPos[f][1]); } } n.l.intensity = 85 * n.k; }
       const s = Math.sin(car.psi), c0 = Math.cos(car.psi); let dirty = false, hits = 0;
       cones.forEach((c, i) => {

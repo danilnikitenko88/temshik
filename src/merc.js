@@ -66,7 +66,7 @@ float scr = smoothstep(.66, .98, vD * .70 + sn(vec2(vSp.y * 60., vSp.x * 7. + vS
   };
 
   // --- Сборка ---
-  const mirrorT = new T.WebGLRenderTarget(512, 128, { samples: 0 }), mirrorM = new T.MeshBasicMaterial({ map: mirrorT.texture, color: '#cfd4dc' }), mirrors = [];
+  const mirrorT = new T.WebGLRenderTarget(LITE ? 384 : 512, LITE ? 96 : 128, { samples: 0 }), mirrorM = new T.MeshBasicMaterial({ map: mirrorT.texture, color: '#cfd4dc' }), mirrors = [];
   const root = new T.Group(), body = new T.Group(), cabin = new T.Group(); root.add(body); body.add(cabin); let tris = 0;
   gltf.scene.updateMatrixWorld(true); const N = {};
   gltf.scene.traverse(o => {
@@ -122,7 +122,9 @@ float scr = smoothstep(.66, .98, vD * .70 + sn(vec2(vSp.y * 60., vSp.x * 7. + vS
   const flare = (color, x, y, s, size) => { const f = new T.Sprite(new T.SpriteMaterial({ map: dot, color, blending: T.AdditiveBlending, depthWrite: false, transparent: true })); f.position.set(x, y, -s); f.scale.setScalar(size); body.add(f); return f; };
   const headF = [-.57, .57].map(x => flare('#cfe0ff', x, S.glow.hy, S.glow.hz, .42)), tailF = [-.62, .62].map(x => flare('#ff1a0a', x, S.glow.ty, -S.glow.tz, .6));
   const spot = new T.SpotLight('#eef2ff', 290, 95, .60, .8, 1.6); spot.position.set(0, .70, S.dim.nose - .33); spot.target.position.set(0, -.55, -16); body.add(spot, spot.target);
-  const brakeL = new T.PointLight('#ff2010', 1.2, 7, 1.6); brakeL.position.set(0, .55, S.dim.tail + 1.02); body.add(brakeL);
+  // Красный отсвет стопов: на телефоне это пятно на снегу, а не ещё одна лампа для каждой точки экрана
+  let brakeL; if (LITE) { const q = new T.Mesh(new T.PlaneGeometry(4.2, 4.4).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: dot, color: '#ff2a14', transparent: true, blending: T.AdditiveBlending, depthWrite: false })); q.position.set(0, .05, S.dim.tail + 1.1); q.renderOrder = 3; root.add(q); brakeL = { set intensity(v) { q.visible = !cab; q.material.opacity = Math.min(.42, v * .055); } }; }
+  else { brakeL = new T.PointLight('#ff2010', 1.2, 7, 1.6); brakeL.position.set(0, .55, S.dim.tail + 1.02); body.add(brakeL); }
   const shT = cv(128, 128, (g) => { const r = g.createRadialGradient(64, 64, 10, 64, 64, 64); r.addColorStop(0, 'rgba(0,0,0,.95)'); r.addColorStop(.6, 'rgba(0,0,0,.75)'); r.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); })[0];
   const shadow = new T.Mesh(new T.PlaneGeometry(2.6, S.dim.tail - S.dim.nose + 1.05).rotateX(-Math.PI / 2).translate(0, 0, S.shade || 0), new T.MeshBasicMaterial({ map: shT, transparent: true, depthWrite: false })); shadow.position.y = .025; shadow.renderOrder = 2; root.add(shadow);
   let radioText = '', cab = false; const ang = (f, a0, a1) => -Math.PI * lerp(a0, a1, Math.max(0, Math.min(1, f)));

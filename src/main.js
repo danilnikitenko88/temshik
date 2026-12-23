@@ -9,7 +9,7 @@ import { createAudio } from './audio.js';
 import { createDamage } from './damage.js';
 import { createLife } from './life.js';
 import { createPhone } from './phone.js';
-import { createClock, chunk, warm, LITE } from './perf.js';
+import { createClock, chunk, warm, LITE, rear as rearW, mirrorSync, single } from './perf.js';
 import { createTilt } from './tilt.js';
 import { createGlass } from './glass.js';
 import { createWeather } from './weather.js';
@@ -23,7 +23,7 @@ scene.environment = nightEnv(renderer); scene.environmentIntensity = .8;
 const world = buildWorld(scene), audio = createAudio(), SPAWN = [0, 44, 0], clock = createClock(); camera.layers.enable(1); const cull = chunk(scene);
 // Гараж: вторая машина грузится, только когда её выбрали. У каждой свои вмятины и свой цвет
 const CARS = [{ id: 'e55', n: 'E55 AMG', load: loadE55, txt: 'V8 с компрессором, 476 сил. Злой, резкий, срывается сразу.' }, { id: 'e38', n: 'BMW 750iL', load: loadE38, txt: 'V12, 326 сил, длинная база. Плывёт вальяжно, в занос уходит лениво и широко.' }], rigs = {};
-async function rig(id) { if (rigs[id]) return rigs[id]; const m = await CARS.find(q => q.id === id).load(); m.glass = createGlass(renderer, m); m.root.visible = false; scene.add(m.root); m.root.traverse(o => { if (o.isMesh || o.isSprite) o.layers.set(1); }); const d = createDamage({ scene, model: m, ground, sound: (p, ev) => audio.wreck(p, ev) }); m.lamp = d.st.lamp; return rigs[id] = { model: m, dmg: d }; }
+async function rig(id) { if (rigs[id]) return rigs[id]; const m = await CARS.find(q => q.id === id).load(); m.glass = createGlass(renderer, m); m.root.visible = false; scene.add(m.root); single(m.root); m.root.traverse(o => { if (o.isMesh || o.isSprite) o.layers.set(1); if (o.isMesh && !o.renderOrder && !o.material.transparent) o.renderOrder = -2; }); const d = createDamage({ scene, model: m, ground, sound: (p, ev) => audio.wreck(p, ev) }); m.lamp = d.st.lamp; return rigs[id] = { model: m, dmg: d }; }
 let which = CARS.some(q => q.id === save.car) ? save.car : 'e55', { model, dmg } = await rig(which); model.root.visible = true; audio.engine(which);
 const spawn = () => { const c = createCar(...SPAWN); c.spec = SPECS[which]; return c; };
 let car = spawn(), mode = 'menu', dsc = save.dsc !== false, inside = !!save.inside, W = 1, H = 1, turned = false, dprMax = Math.min(devicePixelRatio || 1, LITE ? 1.5 : 2), prMax = dprMax, pr = prMax, lvl = 0, y = 0;
@@ -150,11 +150,11 @@ function cams(dt, now) {
   }
   if (Math.abs(V.fov - fov) > .02) { V.fov = fov; V.updateProjectionMatrix(); } smokeM.uniforms.h.value = H * pr / (2 * Math.tan(V.fov * Math.PI / 360));
 }
-// Зеркала: один дешёвый кадр назад, через раз
-const rear = new T.PerspectiveCamera(20, 4, .3, LITE ? 75 : 110); let odd = 0;
+// Зеркала: свой простой мир, зато в каждом кадре
+const rear = new T.PerspectiveCamera(20, 4, .3, LITE ? 110 : 150);
 function mirrors() {
-  if (mode === 'menu' || !inside || (odd = (odd + 1) % (lvl > 1 ? 5 : LITE ? 3 : 2))) return; const s = Math.sin(car.psi), c = Math.cos(car.psi);
-  rear.position.set(car.x - s * 2.6, y + 1.15, car.z + c * 2.6); rear.rotation.set(-.05, Math.PI - car.psi, 0, 'YXZ'); renderer.setRenderTarget(model.mirrorT); renderer.render(scene, rear); renderer.setRenderTarget(null);
+  if (mode === 'menu' || !inside) return; const s = Math.sin(car.psi), c = Math.cos(car.psi); mirrorSync();
+  rear.position.set(car.x - s * 2.6, y + 1.15, car.z + c * 2.6); rear.rotation.set(-.05, Math.PI - car.psi, 0, 'YXZ'); renderer.setRenderTarget(model.mirrorT); renderer.render(rearW, rear); renderer.setRenderTarget(null);
 }
 // --- Очки ---
 let combo = 0, idle = 0, missT = 0, best = save.best || 0, shown = {}; life.onnew = () => { best = combo = 0; delete save.best; for (const r of Object.values(rigs)) { r.dmg.repair(); r.model.lamp = r.dmg.st.lamp; } reset(); }; const text = (id, t) => { if (shown[id] !== t) { shown[id] = t; $(id).textContent = t; } };
@@ -185,9 +185,9 @@ function frame(now) {
   if (mode === 'sheet') { car.gas = 0; audio.update(car, inside); } else { tick(dt, now, mode === 'run' ? input() : IDLE); if (mode === 'run') life.update(dt, now); } { const on = mode === 'sheet' && !$('phone').hidden; phone.update(on, W, H); model.holdPhone(phone.k > .02); } cams(mode === 'sheet' ? .0001 : dt, now);
   if (!$('setup').hidden) $('demo').style.transform = `rotate(${(tilt.on ? tilt.value : 0) * 110}deg)`;
   if (mode === 'run') { text('kmh', String(Math.round(car.speed * 3.6))); text('gear', car.reversing ? 'R' : String(car.gear)); text('radio', audio.title); $('dsc').classList.toggle('work', car.dscWork > .4 && now % 240 < 130); $('speed').style.opacity = inside ? 0 : 1; $('rpm').firstChild.style.transform = `scaleX(${car.rpm / (car.spec.redline + 100)})`; $('wheel').firstChild.style.transform = `rotate(${touch.s * 110}deg)`; }
-  { const d = mode === 'sheet' ? 0 : dt; world.snow(camera); weather.update(camera, car, model.dim, y, d, H * pr, (model.lamp.hl + model.lamp.hr) / 2); glassy(d); } if (again) { again = false; resize(); } cull(camera.position.x, camera.position.z); mirrors(); renderer.render(scene, camera); phone.render();
+  { const d = mode === 'sheet' ? 0 : dt; world.snow(camera); weather.update(camera, car, model.dim, y, d, H * pr, (model.lamp.hl + model.lamp.hr) / 2); glassy(d); } if (again) { again = false; resize(); } cull(camera.position.x, camera.position.z); renderer.render(scene, camera); mirrors(); phone.render();
   // Не тянет: снижаем разрешение, а не плавность
   if (raw < .2 && mode === 'run') { quick = Math.min(quick, raw); if (frames && raw > ft / frames * 1.6) slow++; ft += raw; if (++frames === 90) { quality(90 / ft, slow); frames = ft = slow = 0; quick = 1; } }
 }
-model.sync(car, 0); warm(renderer, scene, camera); showCar(); $('go').hidden = false; requestAnimationFrame(frame);
-window.game = { cull, weather, glassy, get mode() { return mode; }, pick, get which() { return which; }, get car() { return car; }, set car(c) { car = c; }, tick, cams, renderer, scene, camera, get model() { return model; }, world, go, view, get dmg() { return dmg; }, fix, life, stats: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, carTris: model.tris, pr, lvl, half, log }) };
+single(scene); model.sync(car, 0); warm(renderer, scene, camera); warm(renderer, rearW, rear); showCar(); $('go').hidden = false; requestAnimationFrame(frame);
+window.game = { cull, mirrors, rearW, weather, glassy, get mode() { return mode; }, pick, get which() { return which; }, get car() { return car; }, set car(c) { car = c; }, tick, cams, renderer, scene, camera, get model() { return model; }, world, go, view, get dmg() { return dmg; }, fix, life, stats: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, carTris: model.tris, pr, lvl, half, log }) };
