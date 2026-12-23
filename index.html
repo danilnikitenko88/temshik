@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<title>Темщик: тест-драйв</title>
+<meta name="claude:search" content="Ночная 3D-игра про дрифт в браузере для телефона: Mercedes E55 AMG W211 и BMW 750iL E38, снежный город, сугробы, снегопад, неоновые вывески. Игрок рулит пальцем, жмёт газ, тормоз и ручник, отключает DSC для пятаков на месте, меняет вид из салона и сзади, цвет кузова и радио, набирает очки за занос. Гонки, дрифт, drift driving game, прототип. Повреждения: вмятины, отлетающие бамперы, капот, стёкла, фары, ремонт. Темки с шансами и выбором, вложения в бизнес, звонки, репутация и совесть, погоня от полиции с кордонами и подмогой, трафик, мини-карта, большой город. Заезды: хрупкий груз, развоз, гонка, дрифт, догонялки, тихая езда мимо патрулей, уборка снега. Руки в салоне и айфон в руке, гараж и тюнинг.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#07070b;color:#fff;touch-action:none;overscroll-behavior:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;font:600 16px/1.2 "Arial Narrow","Roboto Condensed",Arial,sans-serif}
+#game{position:fixed;left:0;top:0;transform-origin:0 0;overflow:hidden;--p:max(18px,env(safe-area-inset-left),env(safe-area-inset-right),env(safe-area-inset-top));--b:max(14px,env(safe-area-inset-bottom))}
+canvas{display:block;width:100%;height:100%}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;touch-action:none;cursor:pointer}button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+[hidden]{display:none!important}
+#hud{position:absolute;inset:0;pointer-events:none}#hud>*{position:absolute}
+#speed{left:50%;bottom:var(--b);transform:translateX(-50%);text-align:center;text-shadow:0 2px 8px #000}
+#kmh{font-size:54px;line-height:.9;font-weight:800;font-variant-numeric:tabular-nums}#gear{font-size:17px;color:#ffb27a}
+#rpm{width:150px;height:5px;margin:7px auto 0;background:#ffffff2e;border-radius:3px;overflow:hidden}#rpm i{display:block;height:100%;background:#fff;transform-origin:0 0}
+#drift{left:35%;top:var(--b);transform:translateX(-50%);text-align:center;text-shadow:0 2px 10px #000;transition:opacity .25s;opacity:0}#pts{font-size:42px;font-weight:800;font-variant-numeric:tabular-nums}#ang{font-size:17px;color:#ffb27a}
+#left{left:var(--p);top:var(--b);max-width:32%;text-shadow:0 1px 6px #000}#cash{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}#job{margin-top:6px;font-size:17px;line-height:1.3}#job{position:relative;padding-left:42px}#joba{position:absolute;left:0;top:5px;width:32px;height:32px}#job b{display:block;color:#ff9a55}#job span{margin-right:12px;font-variant-numeric:tabular-nums}#jobt.late{color:#ff6a4d}
+#best{margin-top:6px;font-size:14px;color:#ffffffc0;text-shadow:0 1px 5px #000}
+#tools{right:var(--p);top:var(--b);display:flex;gap:8px;pointer-events:auto}
+#tools button{min-width:52px;height:46px;padding:0 13px;border-radius:12px;background:#0b0b10a8;border:1px solid #ffffff2b;font-size:15px}
+#wip svg{display:block;margin:auto}#tools #wip[aria-pressed=true]{color:#6fe39b;border-color:#43d17c}#tools button:active{background:#ffffff40}
+#dsc::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:#43d17c;margin-right:8px;vertical-align:1px}#tools #dsc[aria-pressed=false]{background:#ffb020;color:#1a0f00;border-color:#ffb020}#dsc[aria-pressed=false]::before{background:#7a1a00}#dsc.work::before{background:#ffb020}
+#gas{overflow:hidden;--f:0}#gas::before{content:"";position:absolute;inset:0;background:#ffffff66;transform-origin:50% 100%;transform:scaleY(var(--f))}#gas.on{background:#0b0b1080}
+#radio{max-width:168px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#wheel{width:132px;height:132px;left:calc(var(--p) + 14px);bottom:calc(var(--b) + 10px);opacity:.5}#wheel.on{opacity:.9}#wheel svg{width:100%;height:100%}
+.pedal{display:grid;place-items:center;border:2px solid #ffffff55;background:#0b0b1080;font-size:17px;text-shadow:0 1px 4px #000}.pedal.on{background:#ffffff4d;border-color:#fff}
+#gas{right:var(--p);bottom:var(--b);width:92px;height:148px;border-radius:20px}#brk{right:calc(var(--p) + 106px);bottom:var(--b);width:92px;height:92px;border-radius:20px}#hnd{right:calc(var(--p) + 106px);bottom:calc(var(--b) + 104px);width:92px;height:62px;border-radius:20px;border-color:#ff7b3a}
+#hnd.on{background:#ff5a1c}
+#mob.ring{background:#ff5a1c!important;color:#160600;border-color:#ff5a1c!important}
+#toast{left:50%;top:45%;transform:translateX(-50%);max-width:60%;padding:10px 18px;border-radius:12px;background:#0b0b10d9;text-align:center;font-size:18px;opacity:0;transition:opacity .25s}#toast.good{color:#6fe39b}#toast.bad{color:#ff8b72}
+#chase{left:50%;top:calc(var(--b) + 56px);transform:translateX(-50%);width:240px;text-align:center;text-shadow:0 1px 6px #000;font-size:18px}#chase u{display:block;height:8px;margin-top:6px;border-radius:4px;background:#ffffff33;overflow:hidden}#chase i{display:block;height:100%;background:#43d17c;transform-origin:0 0;transform:scaleX(0)}#chase.bad{color:#ff8b72}#chase.bad i{background:#ff3a20}
+#jobr{margin-top:3px;font-size:16px}#jobb{display:block;width:150px;height:6px;margin-top:5px;border-radius:3px;background:#ffffff33;overflow:hidden}#jobb i{display:block;height:100%;background:#43d17c;transform-origin:0 0}#jobb.bad i{background:#ff4a2a}
+#stars{font-size:22px;letter-spacing:3px;color:#ffd24a}
+#say{left:31%;top:calc(var(--b) + 52px);width:max-content;max-width:31%;padding:9px 15px;border-radius:12px;background:#0b0b10d9;font-weight:400;font-size:16px;line-height:1.3;opacity:0;transition:opacity .25s}#say b{display:block;color:#ffb27a;font-size:15px}
+#map{right:var(--p);top:calc(var(--b) + 56px);width:118px;height:118px}
+#sheet{position:absolute;inset:0;z-index:5;background:#07070b66;display:grid;place-items:center;padding:var(--b) var(--p)}
+#card{box-sizing:border-box;width:min(720px,100%);max-height:100%;background:#15151c;border-radius:18px;overflow:hidden;display:flex;flex-direction:column}
+#phone{position:absolute;box-sizing:border-box;background:#000;border-radius:34px 0 0 34px;overflow:hidden;display:grid;grid-template:26px 48px minmax(0,1fr) 12px/auto 74px minmax(0,1fr);opacity:0;pointer-events:none;padding-left:14px}#phone.ready{opacity:1;pointer-events:auto}
+.sheet #chase,.sheet #toast,.sheet #left,.sheet #map,.sheet #tools,.sheet #say,.sheet #drift,.sheet #wheel,.sheet .pedal,.sheet #speed{visibility:hidden}
+#phone::before{content:"";grid-area:1/1/5/2;align-self:center;width:23px;height:78px;margin-right:9px;border-radius:12px;background:#17171b;box-shadow:inset 0 -27px 0 -9px #17171b,inset 0 0 0 1px #202026}#phone::after{content:"";grid-area:4/2/5/4;justify-self:center;align-self:center;width:130px;height:4px;border-radius:2px;background:#ffffffb0}
+#phone .sb{grid-area:1/2/2/4;display:flex;align-items:center;gap:12px;padding:4px 16px 0 14px;font-size:14px}#phone .sb span{margin-left:auto;font-weight:600}#phone .bat{width:22px;height:10px;border:1.5px solid #ffffffa0;border-radius:4px;background:linear-gradient(90deg,#fff 68%,transparent 68%) content-box;padding:1.5px}
+#phone .head{grid-area:2/3/3/4;display:flex;align-items:center;gap:14px;padding:0 10px 0 14px}#phone .cash{font-size:25px;font-variant-numeric:tabular-nums;white-space:nowrap}#phone .kto{flex:1;min-width:0;color:#ffb27a;font-size:15px}#phone .x{height:44px;padding:0 15px;border-radius:22px;background:#1c1c1e}
+#phone .tabs{grid-area:2/2/4/3;display:flex;flex-direction:column;justify-content:space-between;padding:4px 0}#phone .tabs button{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;font-weight:600;color:#ffffffb8;opacity:.72}#phone .tabs button[aria-pressed=true]{opacity:1;color:#fff}
+.ic{position:relative;display:grid;place-items:center;width:34px;height:34px;border-radius:9px}.ic svg{width:21px;height:21px}[aria-pressed=true] .ic{box-shadow:0 0 0 2px #000,0 0 0 4px #fff}.ic.temki{background:linear-gradient(#ff8a3c,#f0440c)}.ic.dela{background:linear-gradient(#4fd672,#1d9a42)}.ic.inbox{background:linear-gradient(#43d96b,#12b33c)}.ic.garazh{background:linear-gradient(#8e8e98,#55555e)}.ic.ya{background:linear-gradient(#4aa3ff,#1767e0)}.ic u{position:absolute;right:-6px;top:-6px;min-width:18px;height:18px;border-radius:9px;background:#ff3b30;color:#fff;font:700 12px/18px system-ui;text-align:center;text-decoration:none}
+.scroll{overflow:hidden;min-height:0}#phone .list{grid-area:3/3/4/4;padding:0 14px 10px;border-radius:14px;background:#1c1c1e}
+.row{display:flex;align-items:center;gap:16px;padding:12px 0;border-bottom:1px solid #ffffff14}.row .txt{flex:1;min-width:0}.row .rh{display:flex;gap:10px;align-items:baseline;font-size:19px}.row em{font-style:normal;font-weight:400;font-size:15px;color:#ffb27a;white-space:nowrap}.row p{margin:4px 0;font-weight:400;font-size:16px;line-height:1.35;color:#dcdbe2}.row small{font-size:14px;font-weight:400;color:#a9a8b4}
+.act{flex:none;min-width:104px;height:46px;padding:0 16px;border-radius:12px;background:#ff5a1c;color:#160600;font-weight:800}.act.dark{background:#2a2a35;color:#fff}.act.wide{width:100%;margin-top:12px;background:#2a2a35;color:#fff}.act:disabled,.opt:disabled{opacity:.4}
+.stat{display:grid;grid-template-columns:110px 1fr 44px;gap:2px 12px;align-items:center;padding:8px 0}.stat u{height:8px;border-radius:4px;background:#ffffff1f;overflow:hidden}.stat i{display:block;height:100%;background:#ff7a2a}.stat em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}.stat small{grid-column:2/4;font-weight:400;font-size:14px;color:#a9a8b4}.go{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#card{width:min(760px,100%);flex-direction:row}#card .body{flex:1;padding:24px}#card .who{font-style:normal;font-size:16px;color:#ffb27a}#card h2{margin:8px 0 0;font-size:25px;line-height:1.2;text-wrap:balance}#card p{margin:12px 0 0;font-weight:400;font-size:17px;line-height:1.4;color:#dcdbe2}#card .opts{flex:1.05;padding:16px;display:flex;flex-direction:column;justify-content:safe center;gap:8px;background:#1d1d26}
+.opt{flex:none;min-height:56px;padding:9px 16px;border-radius:12px;background:#30303d;text-align:left}.opt b{display:block;font-size:18px}.opt span{display:block;margin-top:2px;font-weight:400;font-size:15px;color:#c9c8d2}.opt.hot span{color:#ff9a80}.opt.main{background:#ff5a1c;color:#160600}.opt.main span{color:#3a1200}#card.good h2{color:#6fe39b}#card.bad h2{color:#ff8b72}#card.cops h2{color:#7fa6ff}
+@media (max-width:560px) and (min-height:600px){#card{flex-direction:column}#card .opts,#card .body{flex:none}}
+body.sheet #hud .touch,body.sheet #tools,body.sheet #speed{visibility:hidden}
+#menu{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;gap:14px;padding:var(--b) calc(var(--p) + 10px) calc(var(--b) + 8px);background:linear-gradient(90deg,#07070be0,#07070b66 46%,#07070b00 70%)}
+#menu h1{margin:auto 0 0;font-size:clamp(46px,11vmin,88px);line-height:.92;font-weight:900;letter-spacing:-.02em}
+#menu p{margin:0;max-width:330px;font-weight:400;font-size:16px;line-height:1.4;color:#e5e2df}
+#cars{display:flex;gap:8px;transition:opacity .2s}#cars.busy{opacity:.45;pointer-events:none}#cars button{height:48px;padding:0 20px;border-radius:12px;border:2px solid #ffffff3a;background:#0b0b10b0;color:#fff;font-size:17px;font-weight:700}#cars button[aria-pressed=true]{border-color:#ff5a1c;background:#ff5a1c2e}
+#tilt{display:flex;gap:8px}#menu #tiltmsg{margin-top:6px;font-size:14px;color:#ffb27a;max-width:380px}#tiltmsg:empty{display:none}#tilt button{height:44px;padding:0 16px;border-radius:12px;border:2px solid #ffffff3a;background:#0b0b10b0;font-size:16px}#tilt button[aria-pressed=true]{border-color:#ff5a1c;background:#ff5a1c2e}
+#sw{display:flex;gap:10px}#sw button{width:44px;height:44px;border-radius:50%;border:3px solid #ffffff3a}#sw button[aria-pressed=true]{border-color:#fff}
+#go{align-self:flex-start;height:58px;padding:0 38px;border-radius:14px;background:#ff5a1c;color:#160600;font-size:22px;font-weight:800}
+#keys,#credit{font-size:14px!important;color:#ffffffa8!important;max-width:none!important}#tools #fix{background:#d8331f;border-color:#ff6a4d}
+@media (hover:none) and (pointer:coarse){#keys{display:none}}
+#menu>*{flex-shrink:0}#menu.low{gap:8px;padding-bottom:var(--b)}#menu.low h1{font-size:32px}#menu.low #msg{max-width:none;font-size:15px}#menu.low #cars button,#menu.low #tilt button{height:44px}#menu.low #go{height:50px}#menu.low #sw button{width:40px;height:40px}#menu.low #credit{font-size:12px!important}#menu.low #tiltmsg{max-width:none}#menu.low:has(#tiltmsg:not(:empty)) #msg{display:none}
+body.keys .touch{display:none}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+</head><body>
+<div id="game"><canvas id="c"></canvas>
+<div id="hud" hidden>
+  <div id="left"><div id="cash"></div><div id="job" hidden><svg id="joba" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 20 21 12 16.5 4 21Z" fill="#ff8a3a"/></svg><b id="jobn"></b><span id="jobd"></span><span id="jobt"></span><div id="jobr" hidden></div><u id="jobb" hidden><i></i></u></div><div id="best"></div></div>
+  <div id="chase" hidden><div id="stars"></div><b id="chn"></b><u><i id="chb"></i></u></div><div id="toast"></div><div id="say"></div><canvas id="map" aria-hidden="true"></canvas>
+  <div id="drift"><div id="pts">0</div><div id="ang"></div></div>
+  <div id="speed"><div id="kmh">0</div><div id="gear">1</div><div id="rpm"><i></i></div></div>
+  <div id="tools"><button id="mob">Мобила</button><button id="radio">ТЕМА FM</button><button id="dsc" aria-pressed="true">DSC</button><button id="view">Вид</button><button id="wip" hidden aria-label="Дворники"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 9.5C7.5 4.5 16.500 4.500 22 9.500L17.500 17.500C14 15.300 10 15.300 6.500 17.500Z M12 20 7.500 9"/></svg></button><button id="fix" hidden>Ремонт</button></div>
+  <div id="wheel" class="touch"><svg viewBox="-50 -50 100 100"><circle r="43" fill="none" stroke="#fff" stroke-width="8"/><path d="M-40 2h80M0 2v38" stroke="#fff" stroke-width="8"/><circle r="11" fill="#fff"/></svg></div>
+  <div id="hnd" class="pedal touch">Ручник</div><div id="brk" class="pedal touch">Тормоз</div><div id="gas" class="pedal touch">Газ</div>
+</div>
+<div id="sheet" hidden><div id="phone" hidden></div><div id="card" hidden></div></div>
+<div id="menu"><h1>Темщик</h1><p id="msg">Гружу машину и район…</p><div id="cars"></div><div id="tiltbox" hidden><div id="tilt"><button data-t="0">Руль пальцем</button><button data-t="1">Наклоном телефона</button></div><p id="tiltmsg" role="status"></p></div><div id="sw"></div><button id="go" hidden>Погнали</button><p id="keys">P: мобила, WASD или стрелки, пробел: ручник, T: DSC, C: вид, M: радио, R: сброс, F: ремонт, E: дворники вкл/выкл</p><p id="credit">Модели машин: <a href="https://sketchfab.com/3d-models/mersedes-benz-e55-w211-4952cf97bbc94b07be8aa09f277c0bcb" target="_blank" rel="noopener" style="color:inherit">Mersedes-Benz E55 W211</a>, Black Snow, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener" style="color:inherit">CC BY 4.0</a>; <a href="https://sketchfab.com/3d-models/bmw-750il-e38-1998-61c1ab924f67463695a537c3e91765e7" target="_blank" rel="noopener" style="color:inherit">BMW 750iL E38 1998</a>, Merc_TV, CC BY 4.0. Обе облегчены</p></div>
+<input id="file" type="file" accept="audio/*" multiple hidden></div>
+<script type="module">import('./src/main.js').catch(e=>{document.getElementById('msg').textContent='Не загрузилось: '+e.message})</script>
+</body></html>

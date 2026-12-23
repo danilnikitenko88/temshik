@@ -1,0 +1,12 @@
+// Мини-карта: крутится за машиной
+import { EDGE, LINES } from './grid.js';
+export function createMap(cv, solids) {
+  const S = 132, D = 2, R = 105, B = EDGE + 30; cv.width = cv.height = S * D; const g = cv.getContext('2d'), base = document.createElement('canvas'); base.width = base.height = B * 2; const b = base.getContext('2d'); b.fillStyle = '#2b2e3a'; b.fillRect(0, 0, B * 2, B * 2); b.fillStyle = '#565b6c'; for (const l of LINES) { b.fillRect(l + B - 8, B - EDGE, 16, EDGE * 2); b.fillRect(B - EDGE, l + B - 8, EDGE * 2, 16); } b.fillStyle = '#4a4e5e'; for (const [x, z, w, d] of solids.lanes || []) b.fillRect(x - w / 2 + B, z - d / 2 + B, w, d); b.fillStyle = '#434858'; b.fillRect(B - 65, B - 65, 130, 130); b.fillStyle = '#14161d'; for (const s of solids) if (!s.r && s.h > 1.5) b.fillRect(s.x0 + B, s.z0 + B, s.x1 - s.x0, s.z1 - s.z0);
+  let n = 0; return function draw(me, o) {
+    if (n++ % 3) return; const k = S * D / 2 / R, c = S * D / 2; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, S * D, S * D); g.save(); g.beginPath(); g.arc(c, c, c - 3, 0, 7); g.clip(); g.fillStyle = '#1c1e27'; g.fillRect(0, 0, S * D, S * D); g.translate(c, c + 22); g.rotate(-me.psi); g.scale(k, k); g.translate(-me.x, -me.z); g.drawImage(base, -B, -B);
+    if (o.path?.length) { g.strokeStyle = '#ff8a3a'; g.lineWidth = 4.5; g.lineJoin = 'round'; g.beginPath(); g.moveTo(me.x, me.z); for (const [x, z] of o.path) g.lineTo(x, z); g.stroke(); }
+    const put = (x, z, col, r, psi) => { let dx = x - me.x, dz = z - me.z; const d = Math.hypot(dx, dz), m = R - 12; if (d > m) { dx *= m / d; dz *= m / d; } x = me.x + dx; z = me.z + dz; if (psi !== undefined && d < m) { g.fillStyle = col + '44'; g.beginPath(); g.moveTo(x, z); g.arc(x, z, 34, psi - Math.PI / 2 - .55, psi - Math.PI / 2 + .55); g.fill(); } g.fillStyle = col; g.beginPath(); g.arc(x, z, r, 0, 7); g.fill(); g.strokeStyle = '#0b0b10'; g.lineWidth = 1.2; g.stroke(); };
+    for (const [x, z] of o.dots || []) put(x, z, '#ffffff', 4); if (o.target) put(o.target.x, o.target.z, '#ff8a3a', 7); if (o.rival) put(o.rival.x, o.rival.z, '#c07aff', 6); for (const p of o.cops) put(p.x, p.z, n % 24 < 12 ? '#ff4a3a' : '#4a86ff', 6, p.psi);
+    g.restore(); g.save(); g.translate(c, c + 22); g.fillStyle = '#fff'; g.strokeStyle = '#0b0b10'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -13); g.lineTo(9, 10); g.lineTo(0, 5); g.lineTo(-9, 10); g.closePath(); g.stroke(); g.fill(); g.restore(); g.strokeStyle = o.alarm ? '#ff4a3a' : '#ffffff55'; g.lineWidth = 5; g.beginPath(); g.arc(c, c, c - 3, 0, 7); g.stroke();
+  };
+}
