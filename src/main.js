@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { createCar, stepCar, shiftCar, collide, SPECS } from './physics.js';
+import { createCar, stepCar, shiftCar, collide, setup as wire, SPECS } from './physics.js';
 import { loadE55 } from './merc.js';
 import { loadV09 } from './v09.js';
 import { loadE38 } from './bmw.js';
@@ -23,12 +23,12 @@ const scene = new T.Scene(), camera = new T.PerspectiveCamera(55, 2, .05, 1300);
 scene.environment = nightEnv(renderer); scene.environmentIntensity = .8;
 const world = buildWorld(scene), audio = createAudio(), SPAWN = [0, 44, 0], clock = createClock(); camera.layers.enable(1); const cull = chunk(scene);
 // Гараж: вторая машина грузится, только когда её выбрали. У каждой свои вмятины и свой цвет
-const CARS = [{ id: 'e55', n: 'E55 AMG', price: 900000, load: loadE55, txt: 'V8 с компрессором, 476 сил. Злой, резкий, срывается сразу.' }, { id: 'e38', n: 'BMW 750iL', price: 450000, load: loadE38, txt: 'V12, 326 сил, длинная база. Плывёт вальяжно, в занос уходит лениво и широко.' }, { id: 'v09', n: 'Девятка', price: 0, load: loadV09, txt: '1.5, 72 силы, передний привод, ржавчина бесплатно. Боком только с ручника, зато газом вытягивает.' }], rigs = {}, SHOW = [...CARS].sort((a, b) => a.price - b.price);
+const CARS = [{ id: 'e55', n: 'E55 AMG', price: 900000, load: loadE55, txt: 'V8 с компрессором, 476 сил. Злой, резкий, срывается сразу.' }, { id: 'e38', n: 'BMW 750iL', price: 450000, load: loadE38, txt: 'V12, 326 сил, длинная база. Плывёт вальяжно, в занос уходит лениво и широко.' }, { id: 'v09', n: 'Девятка', price: 0, load: loadV09, txt: '1.5, 72 силы, передний привод, ржавчина бесплатно. Механика, ни ABS, ни DSC. Боком только с ручника.' }], rigs = {}, SHOW = [...CARS].sort((a, b) => a.price - b.price);
 // Новая жизнь начинается с девятки. Кто играл раньше, оставляет себе обе машины
 const novice = !save.cars && !save.life && !save.best && !save.car; save.cars ||= novice ? ['v09'] : ['v09', 'e38', 'e55']; const has = id => save.cars.includes(id);
 async function rig(id) { if (rigs[id]) return rigs[id]; const m = await CARS.find(q => q.id === id).load(); m.glass = createGlass(renderer, m); m.root.visible = false; scene.add(m.root); single(m.root); m.root.traverse(o => { if (o.isMesh || o.isSprite) o.layers.set(1); if (o.isMesh && !o.renderOrder && !o.material.transparent) o.renderOrder = -2; }); const d = createDamage({ scene, model: m, ground, sound: (p, ev) => audio.wreck(p, ev) }); m.lamp = d.st.lamp; return rigs[id] = { model: m, dmg: d }; }
 let lent = null, which = has(save.car) ? save.car : has('e55') ? 'e55' : save.cars[save.cars.length - 1], { model, dmg } = await rig(which); model.root.visible = true; audio.engine(which);
-const spawn = () => { const c = createCar(...SPAWN); c.spec = SPECS[which]; c.manual = !!save.manual; return c; };
+const spawn = () => { const c = createCar(...SPAWN); c.spec = SPECS[which]; wire(c, save.dsc !== false, save.manual); return c; };
 let car = spawn(), mode = 'menu', dsc = save.dsc !== false, inside = !!save.inside, W = 1, H = 1, turned = false, dprMax = Math.min(devicePixelRatio || 1, LITE ? 1.5 : 2), prMax = dprMax, pr = prMax, lvl = 0, y = 0;
 
 // Ступени чёткости: спускаемся, пока езда не станет ровной
@@ -72,7 +72,7 @@ function input() {
   return { steer: ks || Math.sign(s) * Math.abs(s) ** 1.12, digital: !!keys.size, gas: Math.max(k('KeyW', 'ArrowUp'), ...[...touch.gas.values()].map(g => g[1]), 0), brake: Math.max(k('KeyS', 'ArrowDown'), +(touch.brk.size > 0)), hand: Math.max(k('Space'), +(touch.hnd.size > 0)) };
 }
 // --- Коробка: автомат сам, ручная по кнопкам. Сцепление выжимает игра ---
-function gearbox() { save.manual = car.manual = !car.manual; store(); if (document.body.classList.contains('keys')) life.toast(car.manual ? 'Ручная коробка' : 'Автомат'); }
+function gearbox() { if (car.spec.stick) { life.toast('На девятке только механика. Автомат будет на бэхе', false); return; } save.manual = car.manual = !car.manual; store(); if (document.body.classList.contains('keys')) life.toast(car.manual ? 'Ручная коробка' : 'Автомат'); }
 function paddle(d) { if (mode !== 'run') return; if (!car.manual) gearbox(); if (shiftCar(car, d)) navigator.vibrate?.(12); }
 for (const [id, f] of [['up', () => paddle(1)], ['dn', () => paddle(-1)], ['box', () => mode === 'run' && gearbox()]]) { const b = $(id), off = () => b.classList.remove('on'); b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); b.classList.add('on'); f(); }); for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, off); }
 // --- Руль пальцем или наклоном ---
@@ -92,16 +92,16 @@ async function full() { if (!goFull) { setup(true); $('fulltxt').textContent = H
 $('full').onclick = $('fullm').onclick = full; for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(n, () => { showFull(); resize(); }); showFull();
 // --- Кнопки ---
 function view() { inside = !inside; save.inside = inside; store(); model.cockpit(inside); $('wip').hidden = !inside; camT = null; }
-function toggleDsc() { dsc = !dsc; save.dsc = dsc; store(); showDsc(); }
-function showDsc() { car.dsc = dsc; $('dsc').setAttribute('aria-pressed', dsc); $('dsc').textContent = dsc ? 'DSC' : 'DSC off'; }
+function toggleDsc() { if (car.spec.raw) { life.toast('На девятке электроники нет', false); return; } dsc = !dsc; save.dsc = dsc; store(); showDsc(); }
+function showDsc() { wire(car, dsc, save.manual); $('dsc').hidden = !!car.spec.raw; $('dsc').setAttribute('aria-pressed', dsc); $('dsc').textContent = dsc ? 'DSC' : 'DSC off'; }
 function fix() { if (dmg.any && !life.chasing) life.garage(); }
 function wipe() { if (!inside || mode !== 'run') return; save.wipers = !model.glass.on; store(); showWip(); }
 function showWip() { const on = save.wipers !== false; if (model.glass.on !== on) model.glass.on = on; $('wip').setAttribute('aria-pressed', on); }
 function radio() { audio.next(); }
 // Поставить машину на старт заезда
-function place(x, z, psi) { car = createCar(x, z, psi); car.spec = SPECS[which]; car.manual = !!save.manual; car.dsc = dsc; y = ground(x, z); world.resetCones(); tracks.cut(); model.glass.clear(); combo = 0; camT = null; }
-function reset() { if (life.chasing) return; if (life.duel.on) return life.duel.restart(); car = spawn(); car.dsc = dsc; life.applyTune(); world.resetCones(); tracks.cut(); model.glass.clear(); combo = 0; camT = null; }
-function go() { audio.start(); mode = 'run'; $('menu').hidden = true; $('hud').hidden = false; life.hud(); model.cockpit(inside); $('wip').hidden = !inside; model.glass.clear(); showWip(); camT = null; document.activeElement?.blur(); if (novice && !dare && !save.life) life.toast('Девятка от деда. Накатай на бэху, потом на Мерса'); if (dare) { const d = dare; dare = null; $('dare').hidden = true; d.bad || life.duel.dare(d); } }
+function place(x, z, psi) { car = createCar(x, z, psi); car.spec = SPECS[which]; showDsc(); y = ground(x, z); world.resetCones(); tracks.cut(); model.glass.clear(); combo = 0; camT = null; }
+function reset() { if (life.chasing) return; if (life.duel.on) return life.duel.restart(); car = spawn(); showDsc(); life.applyTune(); world.resetCones(); tracks.cut(); model.glass.clear(); combo = 0; camT = null; }
+function go() { audio.start(); mode = 'run'; $('menu').hidden = true; $('hud').hidden = false; life.hud(); model.cockpit(inside); $('wip').hidden = !inside; model.glass.clear(); showWip(); camT = null; document.activeElement?.blur(); if (novice && !dare && !save.life) life.toast(document.body.classList.contains('keys') || !LITE ? 'Девятка от деда, на механике: X вверх, Z вниз. Копи на автомат' : 'Девятка от деда, на механике: передачи + и −. Копи на автомат'); if (dare) { const d = dare; dare = null; $('dare').hidden = true; d.bad || life.duel.dare(d); } }
 // Пришли по ссылке с вызовом
 let dare = null; function called() { const d = life.duel.fromLink(); if (!d) return; if (mode !== 'menu') { if (d.bad) life.toast('Ссылка с вызовом битая', false); else if (life.busy || life.duel.on) life.toast(`${d.name} бросил вызов, он в мобиле`); else life.duel.dare(d); return; } dare = d; $('dare').hidden = false; $('dare').textContent = d.bad ? 'Ссылка с вызовом обрезалась. Попроси друга кинуть ещё раз.' : `${d.name} бросил тебе вызов. Жми «Погнали»`; }
 addEventListener('hashchange', called);
@@ -116,7 +116,7 @@ let picking = false;
 async function pick(id, temp) {
   if (picking || id === which) return id === which; picking = true; $('cars').classList.add('busy'); if (mode === 'menu') $('msg').textContent = 'Выгоняю из гаража…';
   try {
-    const fresh = !rigs[id], r = await rig(id); if (fresh) warm(renderer, scene, camera); model.root.visible = false; ({ model, dmg } = r); which = id; if (!temp) { save.car = id; store(); } model.root.visible = true; car.spec = SPECS[id]; Object.assign(car, { gear: 1, drift: 0 }); tracks.cut(); camT = null;
+    const fresh = !rigs[id], r = await rig(id); if (fresh) warm(renderer, scene, camera); model.root.visible = false; ({ model, dmg } = r); which = id; if (!temp) { save.car = id; store(); } model.root.visible = true; car.spec = SPECS[id]; Object.assign(car, { gear: 1, drift: 0 }); showDsc(); tracks.cut(); camT = null;
     audio.engine(id); life.applyTune(); model.cockpit(mode !== 'menu' && inside); $('fix').hidden = !dmg.any; showCar(); return true;
   } catch (e) { $('msg').textContent = 'Машина не загрузилась, попробуй ещё раз.'; } finally { picking = false; $('cars').classList.remove('busy'); }
 }
@@ -186,12 +186,16 @@ function tick(dt, now, inp) {
   if (world.update(car, dt)) audio.cone(); tracks.add(car, model.dim); smokes(dt); model.sync(car, y); model.setRadio(audio.title); audio.update(car, inside); score(dt);
 }
 // Плавность важнее чёткости. Сначала снижаем разрешение, а если и так не тянет (телефон нагрелся), держим ровные 30 вместо рваных 40
-let again = false, seen = 0, bad = 0, good = 0, top = 0, half = false, skip = false, quick = 1; const log = [];
+// Чёткость помогает не всегда: если от шага вниз быстрее не стало, возвращаем картинку и больше не трогаем. Из режима 30 время от времени пробуем выйти
+let again = false, seen = 0, bad = 0, good = 0, top = 0, half = false, skip = false, quick = 1, tryAt = 20, calm = 0, was = 0, sharp = false; const log = [];
 function quality(fps, slow) {
-  if (log.push(Math.round(fps)) > 400) log.splice(1, 1); if (seen++ < 1) return; const aim = half ? 27 : 53, saver = !half && quick > .028;
+  if (log.push(Math.round(fps)) > 400) log.splice(1, 1); if (seen++ < 5) return;   // первые секунды браузер ещё разогревается
+  if (was) { const k = fps / was; was = 0; if (k < 1.06) { lvl = top = Math.max(0, lvl - 1); sharp = again = true; return; } }
+  if (half) { if (++calm >= tryAt) { calm = 0; half = false; tryAt = Math.min(160, tryAt * 2); } else if (fps > 27) return; }
+  const aim = half ? 27 : 53, saver = !half && quick > .028;
   // Телефон сам держит 30 (энергосбережение): чёткость тут не поможет, пока и 30 ровные
   if (saver && fps > 27) { bad = 0; if (lvl > 1) { lvl = top = 1; again = true; } return; }
-  if (fps < (saver ? 27 : aim) || slow > 5) { good = 0; if (++bad < 2 && fps > aim * .75) return; bad = 0; if (lvl < STEP.length - 1) { lvl++; again = true; } else if (!half && !saver && fps < 50) { half = true; lvl = top = 1; again = true; } }
+  if (fps < (saver ? 27 : aim) || slow > 5) { good = 0; if (++bad < 2 && fps > aim * .75) return; bad = 0; if (lvl < STEP.length - 1 && !sharp) { was = fps; lvl++; again = true; } else if (!half && !saver && fps < 50) { half = true; calm = 0; } }
   else { bad = 0; if (++good > 20 && lvl > top) { good = 0; top = lvl; lvl--; again = true; } }
 }
 function frame(now) {
@@ -201,7 +205,7 @@ function frame(now) {
   if (mode === 'run') { text('kmh', String(Math.round(car.speed * 3.6))); const G = car.reversing ? 'R' : (car.manual ? 'M' : 'D') + car.gear; text('gear', G); text('box', G); $('shift').classList.toggle('man', car.manual); $('up').classList.toggle('hot', car.manual && car.gear < 5 && car.rpm > car.spec.redline * .92); text('radio', audio.title); $('dsc').classList.toggle('work', car.dscWork > .4 && now % 240 < 130); $('speed').style.opacity = inside ? 0 : 1; $('rpm').firstChild.style.transform = `scaleX(${car.rpm / (car.spec.redline + 100)})`; $('wheel').firstChild.style.transform = `rotate(${touch.s * 110}deg)`; }
   { const d = mode === 'sheet' ? 0 : dt; world.snow(camera); weather.set(life.moods.now.snow, life.moods.now.wind); weather.update(camera, car, model.dim, y, d, H * pr, car.dark ? 0 : (model.lamp.hl + model.lamp.hr) / 2); glassy(d); } if (again) { again = false; resize(); } cull(camera.position.x, camera.position.z); renderer.render(scene, camera); mirrors(); phone.render();
   // Не тянет: снижаем разрешение, а не плавность
-  if (raw < .2 && mode === 'run') { quick = Math.min(quick, raw); if (frames && raw > ft / frames * 1.6) slow++; ft += raw; if (++frames === 90) { quality(90 / ft, slow); frames = ft = slow = 0; quick = 1; } }
+  if (raw < .2 && mode === 'run' && (LITE || document.hasFocus())) { quick = Math.min(quick, raw); if (frames && raw > ft / frames * 1.6) slow++; ft += raw; if (++frames === 90) { quality(90 / ft, slow); frames = ft = slow = 0; quick = 1; } }
 }
 single(scene); model.sync(car, 0); warm(renderer, scene, camera); warm(renderer, rearW, rear); showCar(); called(); $('go').hidden = false; requestAnimationFrame(frame);
 window.game = { cull, mirrors, rearW, weather, glassy, get mode() { return mode; }, pick, get which() { return which; }, get car() { return car; }, set car(c) { car = c; }, tick, cams, renderer, scene, camera, get model() { return model; }, world, go, view, get dmg() { return dmg; }, fix, life, stats: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, carTris: model.tris, pr, lvl, half, log }) };

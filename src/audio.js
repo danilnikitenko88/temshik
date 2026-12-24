@@ -121,7 +121,9 @@ export function createAudio() {
     ping() { if (!A) return; const m = music, t = A.currentTime; music = master; tone(t, 1175, .14, .12, 'sine'); tone(t + .11, 1568, .2, .12, 'sine'); music = m; },
     cone() { if (!A) return; const m = music; music = master; tone(A.currentTime, 210, .1, .4, 'triangle', 90); music = m; },
     update(c, inside) {
-      if (!A) return; const t = A.currentTime, rev = c.rpm / 6500, load = c.gas * (c.dscWork > .4 ? .7 : 1);
+      if (!A) return; const t = A.currentTime, rev = c.rpm / 6500, load = Math.max(c.gas * (c.dscWork > .4 ? .7 : 1), (c.blip || 0) * .95, Math.min(.55, (c.kick || 0) * 1.3));   // перегазовка при передаче вниз слышна и без газа
+      // ABS: педаль стучит
+      if (c.absWork > .4 && c.speed > 2.5 && t > (eng.abs || 0)) { eng.abs = t + .075; const m = music; music = master; hit(t + .004, 150, .035, inside ? .20 : .10, 'lowpass'); music = m; }
       const four = kind === 'v09', big = kind !== 'e55'; glide(eng.v8.playbackRate, c.rpm / eng.REF, t, .02); glide(eng.drv.gain, .55 + load * 1.5, t, .05); glide(eng.bark.gain, load * 7 * rev, t, .06);
       glide(eng.lp.frequency, (inside ? 330 : 700) + load * (inside ? 900 : 3200) + c.rpm * (inside ? .10 : .22), t, .05); glide(eng.eg.gain, (.13 + load * .20 + rev * .10) * (inside ? .9 : 1), t, .05);
       if (big) {

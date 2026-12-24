@@ -98,7 +98,7 @@ ${S.rust ? `float rs = 0.; if (uRust > 0.) { rs = uRust * smoothstep(.62, .70, s
   S.fix?.(N, { M, std, cabin, use: cabin2.use, cv: canvasTex });
   if (S.trim) body.add(new T.Mesh(mergeGeometries(S.trim()), M.dash));
   // За бамперами: усилитель и радиатор, иначе в дыру видно пустоту
-  body.add(new T.Mesh(mergeGeometries(S.steel()), M.disc), new T.Mesh(mergeGeometries(S.fill()), M.mats));
+  const guts = [new T.Mesh(mergeGeometries(S.steel()), M.disc), new T.Mesh(mergeGeometries(S.fill()), M.mats)]; body.add(...guts);
   const cv = canvasTex;
   const [plateT] = cv(512, 112, (g, w, h) => { g.fillStyle = '#e9e9e4'; g.fillRect(0, 0, w, h); g.strokeStyle = '#111'; g.lineWidth = 6; g.strokeRect(6, 6, w - 12, h - 12); g.fillStyle = '#111'; g.font = 'bold 84px Arial'; g.textAlign = 'center'; g.fillText(S.plate.text, w / 2, 88); });
   const plateM = new T.MeshStandardMaterial({ map: plateT, roughness: .5, emissive: '#ffffff', emissiveMap: plateT, emissiveIntensity: .16 });
@@ -148,15 +148,26 @@ ${S.rust ? `float rs = 0.; if (uRust > 0.) { rs = uRust * smoothstep(.62, .70, s
   const shT = cv(128, 128, (g) => { const r = g.createRadialGradient(64, 64, 10, 64, 64, 64); r.addColorStop(0, 'rgba(0,0,0,.95)'); r.addColorStop(.6, 'rgba(0,0,0,.75)'); r.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); })[0];
   const shadow = new T.Mesh(new T.PlaneGeometry(2.6, S.dim.tail - S.dim.nose + 1.05).rotateX(-Math.PI / 2).translate(0, 0, S.shade || 0), new T.MeshBasicMaterial({ map: shT, transparent: true, depthWrite: false })); shadow.position.y = .025; shadow.renderOrder = 2; root.add(shadow);
   let radioText = '', cab = false, fresh = false; const prime = M.primer?.color.clone(); const ang = (f, a0, a1) => -Math.PI * lerp(a0, a1, Math.max(0, Math.min(1, f)));
+  // Из салона не рисуем то, чего водитель не видит: бамперы, фары и всё, что позади него. Голова не поворачивается дальше 90 градусов
+  let front = null; const gone = () => [...guts, ...['bf', 'br'].flatMap(k => { const l = []; parts[k].in.traverse(o => o.isMesh && l.push(o)); return l; }), ...Object.keys(N).filter(k => /^[ht][lr]~|^body~(amber|pipe)$/.test(k) || k === 'seat' && !S.seen?.seat).map(k => N[k])];
+  function unseen(on) {
+    if (on && !front) front = Object.keys(N).filter(k => !/^([wsht]|mir)[lr]?[_~]|^b[fr]~|^trunk~|~glass$/.test(k) && N[k].isMesh).map(k => {
+      const o = N[k], g = o.geometry, p = g.attributes.position, n = g.index ? g.index.count : p.count, at = i => g.index ? g.index.getX(i) : i; if (n < 3000) return null; const l = [], z = S.eye[2] + .15;
+      for (let i = 0; i < n; i += 3) { const a = at(i), b = at(i + 1), c = at(i + 2); if (Math.min(p.getZ(a), p.getZ(b), p.getZ(c)) < z) l.push(a, b, c); } if (l.length > n * .9) return null;
+      const q = new T.BufferGeometry(); for (const m in g.attributes) q.setAttribute(m, g.attributes[m]); q.setIndex(new T.BufferAttribute(p.count > 65535 ? new Uint32Array(l) : new Uint16Array(l), 1)); q.boundingSphere = g.boundingSphere; q.boundingBox = g.boundingBox; return [o, g, q];
+    }).filter(Boolean);
+    for (const [o, all, near] of front || []) o.geometry = on ? near : all;
+    for (const o of gone()) if (on ? o.layers.isEnabled(1) : o.layers.isEnabled(3)) o.layers.set(on ? 3 : 1);
+  }
   const api = {
     root, body, tris, M, N, parts, wheels, lamp: { hl: 1, hr: 1, tl: 1, tr: 1 }, mirrorT, mirrors, id: S.id, dim: { ...S.dim, front: -WL.front, rear: WL.rear, track: WL.track }, paints: S.paints, look: S.look, eye: new T.Vector3(...S.eye),
     style(q) { rust.value = S.rust && !q.fresh ? 1 : 0; if (M.primer) { fresh = !!q.fresh; M.primer.color.copy(fresh ? M.paint.color : prime); M.primer.roughness = fresh ? .34 : .85; } low = q.low ? .038 : 0; tint = !!q.tint; if (!cab) M.glass.opacity = tint ? .97 : LITE ? .80 : .62; const R = RIMS[q.rims - 1]; if (R) { M.rim.color.set(R[1]); M.rim.roughness = R[2]; M.rim.metalness = R[3]; M.rim.emissive.set(R[4] || '#000000'); } else { M.rim.color.copy(rim0[0]); M.rim.roughness = rim0[1]; M.rim.metalness = rim0[2]; M.rim.emissive.copy(rim0[3]); } neon.visible = !!q.neon; if (q.neon) neon.material.color.set(NEON[q.neon - 1][1]); },
-    paint(hex) { M.paint.color.set(hex); if (fresh) M.primer.color.set(hex); }, holdPhone(on) { hands[1].h.visible = hands[1].arm.visible = !on && cab; }, cockpit(on) { cab = on; for (const w of wheels) w.pivot.visible = !on; for (const k in N) if (k.startsWith('trunk~')) N[k].visible = !on; for (const q of hands) q.h.visible = q.arm.visible = on; if (LITE) for (const k of ['console', 'but', 'mike', 'plastic', 'dash', 'door']) if (N[k]) N[k].visible = on; wind.visible = !on; M.glass.opacity = on ? .10 : tint ? .97 : LITE ? .80 : .62; },
+    paint(hex) { M.paint.color.set(hex); if (fresh) M.primer.color.set(hex); }, holdPhone(on) { hands[1].h.visible = hands[1].arm.visible = !on && cab; }, cockpit(on) { cab = on; unseen(on); for (const w of wheels) w.pivot.visible = !on; for (const k in N) if (k.startsWith('trunk~')) N[k].visible = !on; for (const q of hands) q.h.visible = q.arm.visible = on; if (LITE) for (const k of ['console', 'but', 'mike', 'plastic', 'dash', 'door']) if (N[k]) N[k].visible = on; wind.visible = !on; M.glass.opacity = on ? .10 : tint ? .97 : LITE ? .80 : .62; },
     setRadio(text) { if (text === radioText) return; radioText = text; S.radio.draw(rg, text); radioT.needsUpdate = true; },
     sync(c, y) {
       root.position.set(c.x, y, c.z); root.rotation.y = -c.psi; body.rotation.set(c.pitch, 0, c.roll); body.position.y = -Math.abs(c.roll) * .12 - low; cabin2.sync(body);
       for (const w of wheels) { if (w.front) w.pivot.rotation.y = -c.delta; w.spin.rotation.x = (w.front ? c.spinF : c.spinR) * -w.d; }
-      lamp.visible = !c.dsc || (c.dscWork > .4 && performance.now() % 240 < 130); if (cab) { sw.rotation.z = -c.delta * 7.5; aim(-c.delta * 2.2); } M.paint.userData.snow.value += ((c.speed < 3 ? .62 : c.speed < 14 ? .42 : .12) - M.paint.userData.snow.value) * .0016;
+      lamp.visible = !c.dsc && !c.spec.raw || (c.dscWork > .4 && performance.now() % 240 < 130); if (cab) { sw.rotation.z = -c.delta * 7.5; aim(-c.delta * 2.2); } M.paint.userData.snow.value += ((c.speed < 3 ? .62 : c.speed < 14 ? .42 : .12) - M.paint.userData.snow.value) * .0016;
       nSpeed.rotation.z = ang(c.speed * 3.6 / CL.speed[4], ...CL.speed[5]); nRpm.rotation.z = ang(c.rpm / 7000, ...CL.rpm[4]);
       const t = Math.round(c.speed * 3.6) + '|' + (c.reversing ? 'R' : (c.manual ? 'M' : 'D') + c.gear); if (cab && t !== dShown && performance.now() - dAt > 110) { dShown = t; dAt = performance.now(); const [a, b] = t.split('|'); dg.clearRect(0, 0, 256, 192); dg.fillStyle = CL.ink || '#fff'; dg.textAlign = 'center'; dg.font = 'bold 84px Arial'; dg.fillText(a, 128, 92); dg.font = 'bold 50px Arial'; dg.fillStyle = CL.ink || '#ffd6a0'; dg.fillText(b, 128, 160); dispT.needsUpdate = true; }
       const br = c.reversing ? 0 : c.brake, Lm = c.dark ? OFF : api.lamp; if (hE === null) hE = M.head.emissiveIntensity; M.head.emissiveIntensity = c.dark ? 0 : hE; headF[0].visible = !cab && !!Lm.hl; headF[1].visible = !cab && !!Lm.hr; tailF[0].visible = !cab && !!Lm.tl; tailF[1].visible = !cab && !!Lm.tr;

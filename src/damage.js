@@ -22,14 +22,18 @@ export function createDamage({ scene, model, ground, sound }) {
       o[1] = frontal ? A * w * .30 * step(.70, .85, y) * Math.exp(-(((t - .42) / .20) ** 2)) - f * .10 * (1 - step(.3, .6, y)) + f * .14 * n : f * .14 * n;   // капот встаёт домиком
     };
   }
-  const o = [0, 0, 0], e = [0, 0, 0];
-  function dent(h) {
+  // Вмятина считается порциями по паре миллисекунд за кадр: иначе каждое касание даёт рывок
+  const o = [0, 0, 0], e = [0, 0, 0], jobs = [];
+  function work(ms) { const end = performance.now() + ms; while (jobs.length) { if (jobs[0].next().done) jobs.shift(); if (performance.now() > end) break; } }
+  function dent(h) { if (jobs.length > 3) work(6); jobs.push(press(h)); }
+  function* press(h) {
     const F = field(h), R = 1.35;
     for (const m of meshes) {
       const P = parts[m.part]; if (P?.off) continue; const b = m.box; if (h.cx < b.min.x - R || h.cx > b.max.x + R || h.cz < b.min.z - R || h.cz > b.max.z + R) continue;
       const p = m.g.attributes.position.array, n = m.g.attributes.normal.array, d = m.g.attributes.dmg?.array; let any = false;
       for (let i = 0; i < p.length; i += 3) {
-        const x = p[i], y = p[i + 1], z = p[i + 2]; if (m.inner && Math.abs(x) < .5 && Math.abs(z) < 1) continue; F(x, y, z, o); if (!o[0] && !o[1] && !o[2]) continue; any = true;
+        if (i % 2400 === 2397) yield;
+        const x = p[i], y = p[i + 1], z = p[i + 2]; if ((x - h.cx) * h.dx + (z - h.cz) * h.dz > 1.7) continue; if (m.inner && Math.abs(x) < .5 && Math.abs(z) < 1) continue; F(x, y, z, o); if (!o[0] && !o[1] && !o[2]) continue; any = true;
         const nx = n[i], ny = n[i + 1], nz = n[i + 2], dot = o[0] * nx + o[1] * ny + o[2] * nz, E = .012;
         F(x + E, y, z, e); const gx = (e[0] * nx + e[1] * ny + e[2] * nz - dot) / E; F(x, y + E, z, e); const gy = (e[0] * nx + e[1] * ny + e[2] * nz - dot) / E; F(x, y, z + E, e); const gz = (e[0] * nx + e[1] * ny + e[2] * nz - dot) / E;
         let ax = nx - gx, ay = ny - gy, az = nz - gz; const l = Math.hypot(ax, ay, az) || 1; n[i] = ax / l; n[i + 1] = ay / l; n[i + 2] = az / l;
@@ -39,7 +43,7 @@ export function createDamage({ scene, model, ground, sound }) {
         p[i] = X + clamp(mx - X, -lx, lx); p[i + 1] = Y + clamp(my, -.12, .17); p[i + 2] = Z + clamp(mz, -lz, lz);
         if (d) d[i / 3] = Math.min(1, d[i / 3] + Math.hypot(o[0], o[1], o[2]) * 5);
       }
-      if (any) { m.g.attributes.position.needsUpdate = m.g.attributes.normal.needsUpdate = true; if (d) m.g.attributes.dmg.needsUpdate = true; }
+      if (any) { m.g.attributes.position.needsUpdate = m.g.attributes.normal.needsUpdate = true; if (d) m.g.attributes.dmg.needsUpdate = true; } yield;
     }
   }
 
@@ -53,7 +57,7 @@ export function createDamage({ scene, model, ground, sound }) {
   const st = {}; const fresh = () => Object.assign(st, { front: 0, rear: 0, side: [0, 0], crack: 0, lamp: { hl: 1, hr: 1, tl: 1, tr: 1 }, glass: {}, pull: 0, total: 0, popH: 0, popT: 0 }); fresh();
   const cracks = [0, 1].map(k => { const c = document.createElement('canvas'); c.width = 1024; c.height = 512; const g = c.getContext('2d'); const t = new T.CanvasTexture(c); t.anisotropy = 4; return { g, t }; });
   const wind = N['wind~glass'].geometry; { const p = wind.attributes.position, b = wind.boundingBox, uv = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) { uv[i * 2] = (p.getX(i) - b.min.x) / (b.max.x - b.min.x); uv[i * 2 + 1] = (p.getY(i) - b.min.y) / (b.max.y - b.min.y); } wind.setAttribute('uv', new T.BufferAttribute(uv, 2)); }
-  const crackM = new T.Mesh(wind, new T.MeshBasicMaterial({ map: cracks[0].t, transparent: true, depthWrite: false, side: T.DoubleSide, color: '#b9c6d6', opacity: .75 })); crackM.renderOrder = 4; crackM.visible = false; crackM.layers.set(1); body.add(crackM);
+  const crackM = new T.Mesh(wind, new T.MeshBasicMaterial({ map: cracks[0].t, transparent: true, depthWrite: false, side: T.DoubleSide, color: '#b9c6d6', opacity: .75 })); crackM.material.forceSinglePass = true; crackM.renderOrder = 4; crackM.visible = false; crackM.layers.set(1); body.add(crackM);
   function crack(u, v, big) {
     const { g, t } = cracks[0], X = u * 1024, Y = (1 - v) * 512; g.lineCap = 'round'; g.strokeStyle = '#fff'; const rays = big ? 26 : 15, R = big ? 620 : 300, ends = [];
     for (let i = 0; i < rays; i++) { let a = (i + Math.random() * .7) / rays * 6.283, x = X, y = Y, l = R * (.35 + Math.random() * .75), pts = [[x, y]]; const n = 9; for (let j = 0; j < n; j++) { a += (Math.random() - .5) * .28; x += Math.cos(a) * l / n; y += Math.sin(a) * l / n; pts.push([x, y]); } for (let j = 1; j <= n; j++) { g.globalAlpha = .95 * (1 - j / n * .6); g.lineWidth = (big ? 3 : 2.4) * (1 - j / n * .65); g.beginPath(); g.moveTo(...pts[j - 1]); g.lineTo(...pts[j]); g.stroke(); } ends.push(pts); }
@@ -97,6 +101,7 @@ export function createDamage({ scene, model, ground, sound }) {
   }
 
   function update(dt, c) {
+    if (jobs.length) work(2);
     // Морда разбита: мотор тянет хуже, машину уводит
     c.health = api.fair ? 1 : (1 - .45 * step(5, 26, st.front)) * c.tune; c.pull = api.fair ? 0 : st.pull; api.steam = step(9, 20, st.front);
     const shake = Math.min(1, c.speed / 22), t = performance.now() / 1000, rat = Math.sin(t * 31) * Math.sin(t * 47);
@@ -114,6 +119,7 @@ export function createDamage({ scene, model, ground, sound }) {
     if (live > 0) { live -= dt; S.forEach((a, i) => { if (a.l > 0) { a.l -= dt; const fl = ground(a.p.x, a.p.z) + .012; if (a.p.y > fl) { a.v.y -= 9.8 * dt; a.p.addScaledVector(a.v, dt); const w = a.w.length(); a.q.premultiply(dq.setFromAxisAngle(V.copy(a.w).divideScalar(w), w * dt)); } else a.p.y = fl; } mt.compose(a.p, a.q, sc.setScalar(a.l > 0 ? a.s * Math.min(1, a.l) : 0)); shards.setMatrixAt(i, mt); }); shards.instanceMatrix.needsUpdate = true; if (live <= 0) shards.visible = false; }
   }
   function repair() {
+    jobs.length = 0;
     for (const m of meshes) { m.g.attributes.position.array.set(m.p0); m.g.attributes.normal.array.set(m.n0); m.g.attributes.position.needsUpdate = m.g.attributes.normal.needsUpdate = true; if (m.g.attributes.dmg) { m.g.attributes.dmg.array.fill(0); m.g.attributes.dmg.needsUpdate = true; } }
     for (const k in parts) { const P = parts[k]; P.off = false; P.hang = 0; P.age = 0; body.add(P.g); P.g.quaternion.identity(); setPivot(P, ...P.home); P.g.traverse(q => { if (q.isMesh) q.layers.set(1); }); } loose.length = 0;
     for (const k in N) if (/~(glass|lens|head|taillens|rev)$/.test(k) && k !== 'wind~glass') N[k].visible = true; N['tl~tail'].material = N['tr~tail'].material = M.tail; cracks[0].g.clearRect(0, 0, 1024, 512); crackM.visible = false; fresh(); S.forEach(a => a.l = 0); live = Math.max(live, .1);

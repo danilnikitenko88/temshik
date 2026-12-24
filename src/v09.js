@@ -16,7 +16,7 @@ const V09 = {
   steel: () => [box(1.24, .10, .06, .02).translate(0, .46, -1.80), box(1.24, .10, .06, .02).translate(0, .52, 1.80)],
   fill: () => [box(1.10, .30, .05).translate(0, .56, -1.72), box(1.20, .28, .05).translate(0, .56, 1.70), box(1.10, .10, .80).translate(0, .56, -1.30)],
   glowIn: ['#6f8f78', '#456b52'],
-  plate: { text: 'ТЕМА 09', back: [0, .735, 1.985], front: [0, .455, -2.012], on: 'br' }, glow: { hy: .65, hz: 1.90, ty: .73, tz: 1.97 }, steer: { at: [-.335, .813, -.362], tilt: -.275, parts: ['s_plastic'] },
+  plate: { text: 'ТЕМА 09', back: [0, .735, 1.985], front: [0, .455, -2.012], on: 'br' }, glow: { hy: .65, hz: 1.90, ty: .73, tz: 1.97 }, seen: { seat: 1 }, steer: { at: [-.335, .813, -.362], tilt: -.275, parts: ['s_plastic'] },
   mats(M, { std, glow, leatherT }) {
     // Велюр в полоску: серый, протёртый
     const [cloth] = canvasTex(128, 128, g => { g.fillStyle = '#6a6c72'; g.fillRect(0, 0, 128, 128); for (let i = 0; i < 128; i += 16) { g.fillStyle = i % 32 ? '#585a62' : '#74767c'; g.fillRect(i, 0, 7, 128); } for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${Math.random() < .5 ? '0,0,0' : '255,255,255'},.10)`; g.fillRect(Math.random() * 128, Math.random() * 128, 1.5, 1.5); } }); cloth.wrapS = cloth.wrapT = T.RepeatWrapping;

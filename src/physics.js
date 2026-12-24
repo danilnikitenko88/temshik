@@ -6,15 +6,16 @@ export const CAR = {
   mass: 1835, inertia: 2950, a: 1.41, b: 1.444, h: 0.52, R: 0.325,
   muF: 0.98, muR: 1.0, peakLat: 0.15, peakLong: 0.12,
   gears: [0, 9.54, 5.80, 3.74, 2.65, 2.20], reverse: 8.40,
-  idle: 650, redline: 6500, torque: 700, brake: 18700, power: 1, vmax: 69.4,
+  idle: 650, redline: 6500, torque: 700, brake: 24500, power: 1, vmax: 69.4,
   peak: [700, 2650, 4500, 0.70, 0.217], assistK: 2950 / 2150,
   steerRate: 4.2, pedal: 9, shiftT: 1, donut: [2.35, 3.0, 0.9, 1], whirl: 2.6, roll: [0.0088, 95, 10], dive: [0.0062, 110, 11],   // характер: резкость руля, газа, коробки, пятак, крены
+  bite: 1.14, bias: [0.64, 0.30],   // запас тормозов с ABS и доли по осям
   halfW: 0.91, hull: [1.25, -1.59, 0.54, -0.17, -0.88],   // нос 2.16, корма 2.50 от центра
 };
 // 750iL E38: V12 5.4, 326 л.с., 490 Нм на 3900, автомат 5HP30 с главной парой 2.81, длинная база 3.07.
 export const E38 = {
   ...CAR, mass: 2035, inertia: 3650, a: 1.503, b: 1.566, h: 0.53, R: 0.339,
-  gears: [0, 9.98, 6.29, 4.33, 2.81, 2.22], reverse: 10.3, idle: 600, redline: 6200, torque: 490, brake: 20600,
+  gears: [0, 9.98, 6.29, 4.33, 2.81, 2.22], reverse: 10.3, idle: 600, redline: 6200, torque: 490, brake: 26500,
   peak: [600, 3900, 4100, 0.76, 0.12], assistK: 3650 / 2150, power: 1.08,
   // По роликам на снегу: вращается лениво и широко, сильно кренится, газ и коробка мягкие
   muF: 0.94, peakLat: 0.175, steerRate: 3.1, pedal: 5.5, shiftT: 1.9, donut: [1.7, 4.2, 1.35, 3], whirl: 2.0, roll: [0.0140, 46, 6.2], dive: [0.0098, 52, 6.6],
@@ -23,8 +24,8 @@ export const E38 = {
 // ВАЗ-2109 1.5: 72 силы, 106 Нм, пятиступка с парой 3.7, передний привод. Кузов 945 кг, резина лысая.
 // Морду на газу тащит наружу, корму срывает ручником или сбросом газа, а газ машину вытягивает.
 export const V09 = {
-  ...CAR, fwd: true, pace: .86, mass: 1020, inertia: 1480, a: 1.13, b: 1.37, h: 0.54, R: 0.312,
-  gears: [0, 14.2, 7.9, 5.40, 3.80, 3.10], reverse: 13.6, idle: 850, redline: 6200, torque: 112, brake: 10400,
+  ...CAR, fwd: true, raw: true, stick: true, bite: 1, bias: [0.74, 0.17], pace: .86, mass: 1020, inertia: 1480, a: 1.13, b: 1.37, h: 0.54, R: 0.312,
+  gears: [0, 14.2, 7.9, 5.40, 3.80, 3.10], reverse: 13.6, idle: 850, redline: 6200, torque: 112, brake: 13500,
   peak: [800, 3400, 4700, 0.62, 0.22], assistK: 1480 / 2150, power: 1.12, vmax: 44,
   muF: 0.93, muR: 0.95, peakLat: 0.165, steerRate: 3.4, pedal: 7, shiftT: 2.2, donut: [0, 0, 0, 0], whirl: 0, roll: [0.0150, 60, 6.4], dive: [0.0100, 62, 6.8],
   halfW: 0.82, hull: [1.18, -1.18, 0.42, -0.42],
@@ -38,10 +39,13 @@ const grip = s => s < 1 ? s * (1.5 - 0.5 * s * s) : 1 - 0.16 * step(1, 5, s);
 
 // С какой скорости (м/с) автомат в заносе готов уйти на следующую передачу
 const SLIDE = [0, 0, 5.5, 13.5, 24, 33];
-// Ручное переключение. Вниз не пустит, если мотор перекрутит
+// Электроника: на девятке её нет совсем, а коробка только ручная
+export const setup = (c, dsc, manual) => { c.dsc = !!dsc && !c.spec.raw; c.manual = !!manual || !!c.spec.stick; };
+// Ручное переключение. Вниз пускает и за отсечку: мотор взвоет и притормозит машину. Не даёт только совсем порвать мотор
 export function shiftCar(c, d) {
   const C = c.spec, g = c.gear + d; if (c.reversing || g < 1 || g > 5) return false;
-  if (d < 0 && c.speed / C.R * 9.55 * C.gears[g] > C.redline * 1.04) return false;
+  const w = Math.max(0, c.u) / C.R * 9.55; if (d < 0 && w * C.gears[g] > C.redline * 1.6) return false;
+  if (d < 0 && c.manual) { const k = clamp(w * (C.gears[g] - C.gears[c.gear]) / C.redline, 0, 0.6); if (k > 0.05) { c.kick = k; c.blip = 1; } }
   c.gear = g; c.shift = 0.09 * C.shiftT; c.lim = c.held = 0; return true;
 }
 export function createCar(x = 0, z = 0, psi = 0) {
@@ -49,7 +53,7 @@ export function createCar(x = 0, z = 0, psi = 0) {
     x, z, psi, u: 0, v: 0, r: 0, delta: 0, steer: 0, gas: 0, brake: 0, hand: 0,
     wr: 0, wf: 0, gear: 1, shift: 0, rpm: 650, ax: 0, ay: 0, beta: 0, speed: 0,
     slipR: 0, slipF: 0, roll: 0, pitch: 0, rollV: 0, pitchV: 0, hit: 0, reversing: false,
-    spinF: 0, spinR: 0, health: 1, tune: 1, spec: CAR, grip: 1, pull: 0, impact: null, assist: 1, drift: 0, bank: 0, dsc: true, dscWork: 0, foot: 0, lim: 0, held: 9, manual: false, burn: 0, loose: 0, whirl: 0, dir: 1,
+    spinF: 0, spinR: 0, health: 1, tune: 1, spec: CAR, grip: 1, pull: 0, impact: null, assist: 1, drift: 0, bank: 0, dsc: true, dscWork: 0, foot: 0, lim: 0, held: 9, manual: false, kick: 0, blip: 0, absWork: 0, burn: 0, loose: 0, whirl: 0, dir: 1,
   };
 }
 
@@ -74,7 +78,7 @@ function substep(c, inp, dt) {
   const gasIn = c.reversing ? inp.brake * 0.75 : inp.gas;
   const brakeIn = c.reversing ? inp.gas : inp.brake;
   c.gas = ease(c.gas, gasIn, gasIn > c.gas ? C.pedal : 16, dt);
-  c.brake = ease(c.brake, brakeIn, 14, dt);
+  c.brake = ease(c.brake, brakeIn, C.raw && brakeIn > c.brake ? 5 : 14, dt);
   c.hand = ease(c.hand, inp.hand, 22, dt);
   const steer0 = c.steer; c.steer = ease(c.steer, clamp(inp.steer, -1, 1), inp.digital ? 6.5 : 15, dt);
 
@@ -131,7 +135,7 @@ function substep(c, inp, dt) {
   c.foot = ease(c.foot, c.gas, c.gas > c.foot ? 7 : 0.8, dt); c.lim = c.gas > 0.4 && wheelRpm > 5900 * RL ? c.lim + dt : 0;
   // На ручнике колёса отцеплены, и мотор крутится от газа вхолостую
   const free = !F && c.hand > 0.3 && c.shift === 0, revs = free ? C.idle + c.gas * (C.redline * 0.82 - C.idle) : Math.max(c.burn * c.gas * C.redline * 0.66, C.idle + c.gas * 1500 * (1 - step(0, 5, spd)), wheelRpm);
-  c.rpm = ease(c.rpm, clamp(revs, C.idle, C.redline + 100), free ? 7 : c.burn > 0.2 && revs < c.rpm ? 6 : 18, dt);
+  c.rpm = ease(c.rpm, clamp(revs, C.idle, c.manual && c.gas < 0.3 ? C.redline * 1.13 : C.redline + 100), free ? 7 : c.burn > 0.2 && revs < c.rpm ? 6 : 18, dt);
 
   // Нагрузка на оси
   const fzT = C.mass * 9.81, tr = C.mass * C.h * c.ax / L;
@@ -146,9 +150,11 @@ function substep(c, inp, dt) {
   // Боковое скольжение перевожу в угол, чтобы на больших углах не взрывалось
   const sxF = (c.wf * C.R - lf) / nf, syF = Math.atan(tf / nf);
   const sxR = (c.wr * C.R - c.u) / nr, syR = Math.atan(vr / nr);
-  const [fxF, fyF] = tyre(C, fzF, C.muF * c.grip, sxF, syF);
+  // Заблокированное колесо едет юзом: держит хуже и не рулит. ABS держит колесо на грани, там сцепления больше всего
+  const moving = step(1.5, 4, spd), stop1 = moving * c.brake, juz = s => 1 - 0.27 * stop1 * step(0.55, 0.95, -s), bite = C.raw ? 1 : 1 + (C.bite - 1) * stop1;
+  const [fxF, fyF] = tyre(C, fzF, C.muF * c.grip * bite * (C.raw ? juz(sxF) : 1), sxF, syF);
   // Лишняя пробуксовка греет резину, но толкает не слабее: на ходу сила считается по разумному скольжению
-  const [fxR, fyR] = tyre(C, fzR, C.muR * c.grip * (1 - 0.22 * Math.min(1, c.loose)), Math.min(sxR, (24 - 13 * step(8, 14, spd)) / nr), syR);
+  const [fxR, fyR] = tyre(C, fzR, C.muR * c.grip * bite * (C.raw ? juz(sxR) : 1) * (1 - 0.22 * Math.min(1, c.loose)), Math.min(sxR, (24 - 13 * step(8, 14, spd)) / nr), syR);
   c.slipF = Math.hypot(sxF / C.peakLong, syF / C.peakLat);
   c.slipR = Math.hypot(sxR / C.peakLong, syR / C.peakLat);
 
@@ -156,15 +162,21 @@ function substep(c, inp, dt) {
   const clutch = c.shift > 0 || !F && c.hand > 0.3 ? 0 : 1;
   // Антибукс и ABS
   const spinSlip = Math.sign(ratio) * (F ? sxF : sxR) / C.peakLong, lim = 0.95 + 4 * c.drift, on1 = c.dsc ? 1 : 0;
-  const tc = 1 - on1 * step(lim * 0.8, lim * 1.35, spinSlip), abs = 1 - on1 * 0.85 * step(0.9, 1.5, Math.abs(sxF) / C.peakLong) * step(2, 5, spd);
-  c.dscWork = ease(c.dscWork, on1 * Math.max((1 - tc) * c.gas, (1 - abs) * c.brake) > 0.12 ? 1 : 0, 14, dt);
+  const tc = 1 - on1 * step(lim * 0.8, lim * 1.35, spinSlip), anti = s => C.raw ? 1 : 1 - 0.95 * step(0.75, 1.25, -s / C.peakLong) * moving, abs = anti(sxF), absR = anti(sxR);   // ABS работает и с DSC off, как на настоящих
+  c.absWork = ease(c.absWork, C.raw ? 0 : stop1 * step(0.6, 0.95, -sxF / C.peakLong), 12, dt);
+  c.dscWork = ease(c.dscWork, on1 * (1 - tc) * c.gas > 0.12 ? 1 : 0, 14, dt);
   // В заносе полпедали хватает, чтобы колёса шлифовали: иначе занос гаснет, хотя газ нажат
   const push = c.reversing || F ? c.gas : c.gas + (1 - c.gas) * 0.55 * sliding * c.drift * step(0.2, 0.5, c.gas) + 0.45 * keep;
   // Тяги хватает, чтобы держать пробуксовку на любой передаче, но не раскручивать колёса без конца
   const spun = Math.abs(wd * ratio) * 9.55 / C.redline, need = 1.22 * fzR * C.muR * c.grip * C.R / (C.torque * C.power * 0.88 * Math.abs(ratio));
-  const hold = F ? 1 : 1 + clamp(need - 1, 0, 1.6) * Math.max(c.burn, sliding * c.drift * step(0.3, 0.6, c.gas) * 0.8) * (1 - step(0.80, 0.97, spun / Math.max(0.5, c.gas))) * (c.reversing ? 0 : 1);
+  // Девятка с места в пол: момента первой хватает, чтобы передние колёса шлифовали, пока машина не разгонится
+  const needF = 2.3 * fzF * C.muF * c.grip * C.R / (C.torque * C.power * 0.88 * Math.abs(ratio)), squeal = F && c.gear === 1 && !c.reversing ? step(0.7, 0.95, c.gas) * (1 - step(6, 10.5, spd)) * (1 - step(0.86, 0.99, spun)) : 0;
+  const hold = F ? 1 + clamp(needF - 1, 0, 2.6) * squeal : 1 + clamp(need - 1, 0, 1.6) * Math.max(c.burn, sliding * c.drift * step(0.3, 0.6, c.gas) * 0.8) * (1 - step(0.80, 0.97, spun / Math.max(0.5, c.gas))) * (c.reversing ? 0 : 1);
   const drive = hold * tc * c.health * engineTorque(C, c.rpm) * (1 - step(C.vmax - 2, C.vmax, c.u)) * push * ratio * 0.88 * clutch * (c.reversing ? step(-11, -7, c.u) : 1);
-  const drag = -wd * (F ? 0.9 + 0.09 * ratio * ratio * (1 - c.gas) * clutch : 3 + 0.22 * ratio * ratio * (1 - c.gas) * clutch);
+  // Торможение мотором. В ручном режиме сильнее, а сразу после передачи вниз машину ещё и осаживает: колёса раскручивают мотор
+  c.kick = Math.max(0, c.kick - dt * (0.25 + c.kick) * 1.5 * clutch); c.blip = Math.max(0, c.blip - dt * 3.2);
+  const over1 = wheelRpm / C.redline, eb = c.manual && !c.reversing ? (1 - c.gas) * clutch * (1 - on1 * step(0.7, 1.1, -(F ? sxF : sxR) / C.peakLong)) : 0, hum = C.torque * (0.30 * Math.min(1, over1) + 0.9 * step(1, 1.5, over1) + 1.5 * c.kick) * Math.abs(ratio) * eb * Math.tanh(wd * 0.5);
+  const drag = -hum - wd * (F ? 0.9 + 0.09 * ratio * ratio * (1 - c.gas) * clutch : 3 + 0.22 * ratio * ratio * (1 - c.gas) * clutch);
   const kF = 1.5 * fzF * C.muF * c.grip / C.peakLong * C.R * C.R / nf;
   const kR = 1.5 * fzR * C.muR * c.grip / C.peakLong * C.R * C.R / nr;
   const iE = 0.16 * ratio * ratio * clutch * C.mass / 1835, iF = F ? 1.6 + iE : 2.4, iR = F ? 1.4 : 2.6 + 0.16 * ratio * ratio * clutch, df = F ? drive + drag : 0, dr = F ? -c.wr * 0.5 : drive + drag;
@@ -173,8 +185,8 @@ function substep(c, inp, dt) {
     const cut = dt * brakeT / (I + dt * k);
     return Math.abs(n) <= cut ? 0 : n - Math.sign(n) * cut;
   };
-  c.wf = spin(c.wf, df - fxF * C.R, abs * c.brake * C.brake * 0.64 * C.R, iF, kF);
-  c.wr = spin(c.wr, dr - fxR * C.R, (abs * c.brake * C.brake * 0.30 + c.hand * 9000 * KM) * C.R, iR, kR);
+  c.wf = spin(c.wf, df - fxF * C.R, abs * c.brake * C.brake * C.bias[0] * C.R, iF, kF);
+  c.wr = spin(c.wr, dr - fxR * C.R, (absR * c.brake * C.brake * C.bias[1] + c.hand * 9000 * KM) * C.R, iR, kR);
 
   // Сумма сил
   let X = fxF * cs - fyF * sn + fxR, Y = fyF * cs + fxF * sn + fyR;
