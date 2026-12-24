@@ -96,7 +96,7 @@ function substep(c, inp, dt) {
 
   const spd = Math.hypot(c.u, c.v), fwd = step(2, 7, c.u);
   // Руль: колёса сами смотрят по ходу движения, палец добавляет угол сверху.
-  const lock = 0.085 + 0.54 / (1 + 0.0085 * spd * spd);
+  const lock = 0.085 + 0.54 / (1 + 0.0068 * spd * spd);
   const travel = Math.atan2(c.v + C.a * c.r, Math.max(1, Math.abs(c.u)));
   const sliding = step(0.06, 0.24, Math.abs(c.beta));
   // Волчок. Держишь руль вбок с газом или раскачал машину рулём: корма обгоняет морду, и машину крутит, пока не отпустишь газ или не поймаешь рулём
@@ -112,7 +112,9 @@ function substep(c, inp, dt) {
   const keep = c.dsc || F ? 0 : c.drift * sliding * step(0.3, 0.7, c.gas);
   const help = fwd * (0.18 + 0.72 * sliding) * (0.25 + 0.75 * care) * (1 - 0.30 * keep);
   // В заносе палец работает мягче, но с запасом хода.
-  const want = clamp(c.pull * fwd + help * travel + c.steer * (lock + 0.11 * sliding * fwd), -0.68, 0.68);
+  // Вывернул руль до упора в сторону заноса: колёса стоят там, где рука, на любом газу. Подруливание не спорит
+  const firm = step(0.55, 0.92, into) * step(0.24, 0.44, angle), aid = help * travel * (travel * c.steer < 0 ? 1 - firm : 1), room = lock + 0.11 * sliding * fwd;
+  const want = clamp(c.pull * fwd + aid + c.steer * (room + Math.max(0, 0.62 - room) * firm * sliding), -0.68, 0.68);
   c.delta += clamp(want - c.delta, -C.steerRate * dt, C.steerRate * dt);
 
   // Коробка
