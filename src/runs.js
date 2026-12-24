@@ -5,9 +5,10 @@ import { oneCar } from './cars.js';
 import { drive, run as step, bump, clamp, wrap } from './ai.js';
 import { EDGE } from './grid.js';
 import { plow } from './snow.js';
+import { PAX, createMood } from './pax.js';
 // тип: [совет, множитель времени]
-export const KIND = { cargo: ['Вези нежно: удары и занос портят груз', 1.15], drops: ['Раскидай по точкам, можно не останавливаться', 1], race: ['Кто первый приедет, тот и прав', 1], drift: ['Вали боком, пассажиру надо красиво', 1.5], catch: ['Догони и прижми', 1], stealth: ['Мимо патрулей тихо: до 60 и без заноса', 1.7], sweep: ['Снеси все сугробы', 1] };
-export const NAME = { cargo: 'хрупкое', drops: 'развоз', race: 'гонка', drift: 'дрифт', catch: 'догонялки', stealth: 'тихо', sweep: 'уборка' };
+export const KIND = { cargo: ['Вези нежно: удары и занос портят груз', 1.15], drops: ['Раскидай по точкам, можно не останавливаться', 1], race: ['Кто первый приедет, тот и прав', 1], drift: ['Вали боком, пассажиру надо красиво', 1.5], catch: ['Догони и прижми', 1], stealth: ['Мимо патрулей тихо: до 60 и без заноса', 1.7], sweep: ['Снеси все сугробы', 1], ride: ['Вези, как просит пассажир', 1.35] };
+export const NAME = { cargo: 'хрупкое', drops: 'развоз', race: 'гонка', drift: 'дрифт', catch: 'догонялки', stealth: 'тихо', sweep: 'уборка', ride: 'пассажир' };
 export function createRuns({ scene, nav, ground, solids, bank, traffic, onHit, say, ping }) {
   const riv = { v: { sedan: oneCar('sedan', '#6a1fd0'), van: oneCar('van', '#d8a21c') }, c: null, on: false }; for (const k in riv.v) scene.add(riv.v[k]);
   const hg = new T.SphereGeometry(1.7, 12, 6, 0, 6.3, 0, 1.5).scale(1, .75, 1), heaps = new T.InstancedMesh(hg, new T.MeshLambertMaterial({ color: '#e4e9f4', emissive: '#5a6480', emissiveIntensity: .35 }), 10); heaps.frustumCulled = false; heaps.visible = false; scene.add(heaps); const o3 = new T.Object3D();
@@ -15,9 +16,10 @@ export function createRuns({ scene, nav, ground, solids, bank, traffic, onHit, s
   function rival(kind, x, z, psi, tune) { riv.c = createCar(x, z, psi); riv.c.health = riv.c.tune = tune; riv.c.grip = 1.05; riv.on = true; riv.kind = kind; Object.assign(riv, { back: 0, stuck: 0, F: null, tf: 9, y: ground(x, z) }); for (const k in riv.v) riv.v[k].visible = k === kind; }
   function moveRival(dt, me, goal, top) { const c = riv.c; c.bank = plow(c); step(riv, c, drive(riv, c, goal, riv.F, nav, top, dt), dt, solids); const h = bump(c, me, .4); if (h > .6) onHit(h); riv.y += (ground(c.x, c.z) - riv.y) * .2; const g = riv.v[riv.kind]; g.position.set(c.x, riv.y, c.z); g.rotation.set(c.pitch, -c.psi, c.roll, 'YXZ'); return h; }
   function stop() { R = null; riv.on = false; for (const k in riv.v) riv.v[k].visible = false; heaps.visible = false; traffic.hidePatrols(); }
-  function start(type, me, to, road = 0) {
+  function start(type, me, to, road = 0, who = null) {
     stop(); const F = nav.field(to.x, to.z), len = Math.max(road, nav.dist(F, me.x, me.z)), way = nav.path(F, me.x, me.z, 400); R = { type, to, F, len, perf: 1, text: '', bar: 1, point: null, time: Math.round((len / 12.5 + 14) * KIND[type][1]), over: false };
     if (type === 'cargo') R.hp = 100;
+    if (type === 'ride') { R.p = PAX[who]; R.mood = createMood(R.p); R.time = Math.round(R.time * (R.p.hurry || 1)); }
     if (type === 'drops') { R.pts = [.12, .36, .6, .82].map(k => { const p = way[Math.min(way.length - 1, k * way.length | 0)] || [to.x, to.z]; let q = null; for (let i = 0; i < 14 && !q; i++) { const c = nav.free(clamp(p[0] + (Math.random() - .5) * 110, -E, E), clamp(p[1] + (Math.random() - .5) * 110, -E, E)); if (c && nav.dist(F, ...c) > 0 && !nav.near(c[0], c[1], 2.6)) q = c; } return q || p; }); R.n = 0; R.point = { x: R.pts[0][0], z: R.pts[0][1], n: 'Точка 1 из 4' }; R.time += 26; }
     if (type === 'race') { const s = Math.sin(me.psi), q = Math.cos(me.psi), p = [[3.2, 0], [-3.2, 0], [0, 7], [0, -7]].map(([r, b]) => [me.x + q * r - s * b, me.z + s * r + q * b]).find(p => !nav.near(p[0], p[1], 1.6)) || [me.x, me.z]; rival('sedan', p[0], p[1], me.psi, 1.02); riv.F = F; R.wait = 1.6; }
     if (type === 'drift') { R.need = Math.round(clamp(len * 2.6, 600, 1200) / 50) * 50; R.got = 0; }
@@ -30,6 +32,7 @@ export function createRuns({ scene, nav, ground, solids, bank, traffic, onHit, s
   function update(dt, me, left) {
     if (!R) return; const t = R.type;
     if (t === 'cargo') { const g = Math.abs(me.ay), b = Math.abs(me.beta); if (me.speed > 3) R.hp -= (Math.max(0, g - 7) * 3 + (b > .22 ? 7 : 0) + me.bank * me.speed * .6) * dt; R.hp = Math.max(0, R.hp); R.perf = R.hp / 100; R.bar = R.perf; R.text = `Груз цел на ${Math.round(R.hp)}%`; }
+    if (t === 'ride') { const m = R.mood; m.update(dt, me, traffic.miss); if (left < 0) m.v = Math.max(0, m.v - dt * .02); R.perf = R.bar = m.v; R.bad = m.v < .35; R.text = `Пассажир ${m.word}`; if (m.line) { R.line = m.line; m.line = null; } if (m.bail) R.bail = true; }
     if (t === 'drops') { if (R.point && Math.hypot(me.x - R.point.x, me.z - R.point.z) < 6.5) { R.n++; ping(); const p = R.pts[R.n]; R.point = p ? { x: p[0], z: p[1], n: `Точка ${R.n + 1} из 4` } : null; R.moved = true; } R.perf = R.n / 4 * (left < 0 ? .5 : 1); R.bar = R.n / 4; R.text = `Раскидал ${R.n} из 4`; }
     if (t === 'race') { const my = nav.dist(R.F, me.x, me.z), his = nav.dist(R.F, riv.c.x, riv.c.z); R.wait -= dt; if (!R.lost && !R.won && Math.hypot(me.x - R.to.x, me.z - R.to.z) < 9) { R.won = true; ping(); say('Первый! Паркуйся красиво'); } if (!R.lost && !R.won) { if (R.wait < 0) moveRival(dt, me, R.to, clamp(20.5 + (his - my) / 14, 15, 27)); if (Math.hypot(riv.c.x - R.to.x, riv.c.z - R.to.z) < 8) { R.lost = true; say('Он приехал первым. Теперь только уболтать'); } } R.perf = R.lost ? .08 : 1; R.bar = clamp(.5 + (his - my) / 120, 0, 1); R.text = R.lost ? 'Приехал вторым' : R.won ? 'Приехал первым' : his >= my ? `Ты впереди на ${Math.round(his - my)} м` : `Отстаёшь на ${Math.round(my - his)} м`; }
     if (t === 'drift') { R.perf = Math.min(1, R.got / R.need); R.bar = R.perf; R.text = `Занос ${Math.round(Math.min(R.got, R.need))} из ${R.need}`; }

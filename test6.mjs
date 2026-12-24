@@ -1,0 +1,9 @@
+// Пассажиры: каждый доволен своей ездой и недоволен чужой
+import { PAX, createMood, fare } from './src/pax.js'; import { TEMKI } from './src/temki.js';
+let bad = 0; const no = (c, ...t) => { if (!c) { bad++; console.log('НЕ ТАК', ...t); } }, base = { speed: 15, beta: 0, ay: 0, ax: 0, r: 0, hit: 0, reversing: false };
+const STYLE = { плавно: t => ({}), боком: t => t % 6 < 3 ? { beta: .5, speed: 17, ay: 5 } : { speed: 18 }, топит: t => ({ speed: 27, ay: t % 8 < .6 ? 8 : 1 }), ползёт: () => ({ speed: 6 }), бьётся: t => ({ hit: t % 7 < .1 ? .7 : 0 }), дёргает: t => ({ ay: t % 3 < 1.5 ? 8 : 0 }) };
+const run = (p, f, T = 45) => { const m = createMood(p); let n = 0; for (let t = 0; t < T && !m.bail; t += 1 / 60) { m.update(1 / 60, { ...base, ...f(t) }); if (m.line) { n++; m.line = null; } } return [m.v, n, m.bail]; };
+const LOVE = { zina: 'плавно', tolyan: 'боком', major: 'боком', kouch: 'топит', arkadii: 'плавно', olya: 'топит', tesha: 'плавно', krisa: 'боком' };
+for (const k in PAX) { const p = PAX[k], r = Object.fromEntries(Object.entries(STYLE).map(([n, f]) => [n, run(p, f)])); no(r[LOVE[k]][0] > .8, k, 'не рад своей езде', r[LOVE[k]]); no(r['бьётся'][0] < r[LOVE[k]][0], k, 'рад авариям'); no(Math.min(...Object.values(r).map(q => q[0])) < .3, k, 'доволен всем'); no(r[LOVE[k]][1] >= 3 && r[LOVE[k]][1] < 14, k, 'реплик', r[LOVE[k]][1]); no(fare(p, 1) > p.fare && fare(p, .1) < p.fare * .2, k, 'плата'); console.log(k.padEnd(8), Object.entries(r).map(([n, q]) => `${n} ${q[0].toFixed(2)}${q[2] ? ' вышел' : ''} (${q[1]})`).join(', ')); for (const l of Object.values(p.say).flat()) no(l.length < 60 && !/[—]/.test(l), l); }
+for (const t of TEMKI) { no(!t.pax || PAX[t.pax] && t.run === 'ride', t.id); no(t.run !== 'ride' || t.pax, t.id); } no(new Set(TEMKI.map(t => t.id)).size === TEMKI.length, 'id повторяется');
+console.log('bad', bad);

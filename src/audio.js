@@ -101,6 +101,8 @@ export function createAudio() {
       if (!A) return; if (!eng.siren) { const o = A.createOscillator(), l = A.createOscillator(), lg = A.createGain(), f = A.createBiquadFilter(), g = A.createGain(); o.type = 'square'; o.frequency.value = 950; l.type = 'triangle'; l.frequency.value = 2.6; lg.gain.value = 330; l.connect(lg).connect(o.frequency); f.type = 'bandpass'; f.frequency.value = 1300; f.Q.value = .8; g.gain.value = 0; o.connect(f).connect(g).connect(master); o.start(); l.start(); eng.siren = g; }
       glide(eng.siren.gain, k * .13, A.currentTime, .12);
     },
+    // Голос пассажира: бормочет слогами, слова в подписи
+    babble(f, n) { if (!A) return; const m = music, N = Math.min(14, Math.max(3, n / 4 | 0)); let t = A.currentTime + .02; music = master; for (let i = 0; i < N; i++) { const q = f * (1.12 - .22 * i / N) * (.9 + Math.random() * .24), d = .07 + Math.random() * .06; tone(t, q, d + .03, .10, 'sawtooth', q * (.9 + Math.random() * .2), 700 + Math.random() * 1500); t += d + (Math.random() < .2 ? .09 : .012); } music = m; },
     honk(k) { if (!A) return; const m = music, t = A.currentTime; music = master; for (const f of [392, 494]) tone(t, f, .45, .10 * k, 'sawtooth', 0, 1500); music = m; },
     // Дворники: резина туда и обратно, стук на развороте, моторчик
     wiper(inside) {
