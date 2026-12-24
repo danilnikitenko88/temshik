@@ -10,12 +10,12 @@ import { createAudio } from './audio.js';
 import { createDamage } from './damage.js';
 import { createLife } from './life.js';
 import { createPhone } from './phone.js';
-import { createClock, chunk, warm, LITE, rear as rearW, mirrorSync, single } from './perf.js';
+import { createClock, chunk, warm, LITE, TEST, rear as rearW, mirrorSync, single } from './perf.js';
 import { createTilt } from './tilt.js';
 import { createGlass } from './glass.js';
 import { createWeather } from './weather.js';
 const $ = id => document.getElementById(id), clamp = (x, a, b) => Math.max(a, Math.min(b, x)), ease = (x, y, k, dt) => x + (y - x) * (1 - Math.exp(-k * dt));
-const save = (() => { try { return JSON.parse(localStorage.temshik || '{}'); } catch { return {}; } })(), store = () => { try { localStorage.temshik = JSON.stringify(save); } catch { } };
+const SLOT = TEST ? 'temshik-test' : 'temshik', save = (() => { try { return JSON.parse(localStorage[SLOT] || '{}'); } catch { return {}; } })(), store = () => { try { localStorage[SLOT] = JSON.stringify(save); } catch { } };
 
 const renderer = new T.WebGLRenderer({ canvas: $('c'), antialias: true, powerPreference: 'high-performance' });
 renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.45;
@@ -25,6 +25,7 @@ const world = buildWorld(scene), audio = createAudio(), SPAWN = [0, 44, 0], cloc
 // Гараж: вторая машина грузится, только когда её выбрали. У каждой свои вмятины и свой цвет
 const CARS = [{ id: 'e55', n: 'E55 AMG', price: 900000, load: loadE55, txt: 'V8 с компрессором, 476 сил. Злой, резкий, срывается сразу.' }, { id: 'e38', n: 'BMW 750iL', price: 450000, load: loadE38, txt: 'V12, 326 сил, длинная база. Плывёт вальяжно, в занос уходит лениво и широко.' }, { id: 'v09', n: 'Девятка', price: 0, load: loadV09, txt: '1.5, 72 силы, передний привод, ржавчина бесплатно. Механика, ни ABS, ни DSC. Боком только с ручника.' }], rigs = {}, SHOW = [...CARS].sort((a, b) => a.price - b.price);
 // Новая жизнь начинается с девятки. Кто играл раньше, оставляет себе обе машины
+if (TEST) { save.cars = ['v09', 'e38', 'e55']; document.querySelector('#menu h1').textContent = 'Темщик · тест'; }
 const novice = !save.cars && !save.life && !save.best && !save.car; save.cars ||= novice ? ['v09'] : ['v09', 'e38', 'e55']; const has = id => save.cars.includes(id);
 async function rig(id) { if (rigs[id]) return rigs[id]; const m = await CARS.find(q => q.id === id).load(); m.glass = createGlass(renderer, m); m.root.visible = false; scene.add(m.root); single(m.root); m.root.traverse(o => { if (o.isMesh || o.isSprite) o.layers.set(1); if (o.isMesh && !o.renderOrder && !o.material.transparent) o.renderOrder = -2; }); const d = createDamage({ scene, model: m, ground, sound: (p, ev) => audio.wreck(p, ev) }); m.lamp = d.st.lamp; return rigs[id] = { model: m, dmg: d }; }
 let lent = null, which = has(save.car) ? save.car : has('e55') ? 'e55' : save.cars[save.cars.length - 1], { model, dmg } = await rig(which); model.root.visible = true; audio.engine(which);
@@ -171,7 +172,7 @@ function mirrors() {
   rear.position.set(car.x - s * 2.6, y + 1.15, car.z + c * 2.6); rear.rotation.set(-.05, Math.PI - car.psi, 0, 'YXZ'); renderer.setRenderTarget(model.mirrorT); renderer.render(rearW, rear); renderer.setRenderTarget(null);
 }
 // --- Очки ---
-let combo = 0, idle = 0, missT = 0, best = save.best || 0, shown = {}; life.onnew = () => { save.cars = ['v09']; lent = null; pick('v09'); best = combo = 0; delete save.best; for (const r of Object.values(rigs)) { r.dmg.repair(); r.model.lamp = r.dmg.st.lamp; } reset(); }; const text = (id, t) => { if (shown[id] !== t) { shown[id] = t; $(id).textContent = t; } };
+let combo = 0, idle = 0, missT = 0, best = save.best || 0, shown = {}; life.onnew = () => { save.cars = TEST ? ['v09', 'e38', 'e55'] : ['v09']; lent = null; pick('v09'); best = combo = 0; delete save.best; for (const r of Object.values(rigs)) { r.dmg.repair(); r.model.lamp = r.dmg.st.lamp; } reset(); }; const text = (id, t) => { if (shown[id] !== t) { shown[id] = t; $(id).textContent = t; } };
 function score(dt) {
   const b = Math.abs(car.beta), spin = !car.dsc && Math.abs(car.r) > 1.4 && car.speed > 1.5, on = spin || b > .2 && b < 1.9 && car.u > 5; if (life.miss) { combo += 140 * life.miss; idle = 0; life.miss = 0; audio.whoosh(); missT = 1; } missT -= dt; if (on) { const c0 = combo; combo += (spin ? Math.max(4, car.speed) * Math.max(.6, b) : car.speed * b) * dt * 12; idle = 0; life.drift(combo - c0); } else idle += dt;
   if (idle > 1.1 && combo) { life.style(combo); if (combo > best) { best = save.best = Math.round(combo); store(); } combo = 0; }

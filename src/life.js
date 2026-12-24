@@ -1,4 +1,5 @@
 // Жизнь темщика: лаве, темки, вложения, звонки, погоня, гараж. Тексты лежат в temki.js.
+import { TEST } from './perf.js';
 import * as T from 'three';
 import { PLACES, TEMKI, DELA, ZVONKI, kto } from './temki.js';
 import { createNav } from './nav.js';
@@ -32,8 +33,10 @@ export function odds(o, s, ctx = {}) {
 export function roll(o, s, ctx, rnd = Math.random) { const p = odds(o, s, ctx), x = rnd(); return x < p.cops ? 'cops' : x < p.cops + p.ok ? 'win' : 'lose'; }
 export const amount = (e, rnd = Math.random) => Array.isArray(e.m) ? Math.round((e.m[0] + (e.m[1] - e.m[0]) * rnd()) / 500) * 500 : e.m || 0;
 
+// Тестовому режиму лаве не тратится
+const rich = S => TEST ? Object.defineProperty(S, 'm', { get: () => 5e6, set() { }, enumerable: true }) : S;
 export function createLife({ scene, world, bank, ground, dmg, audio, save, store, car, garage, setMode, onRespawn, place }) {
-  const nav = createNav(world.solids, bank), guide = createGuide(nav); let road = 0, bend = null; let S = Object.assign(FRESH(), save.life || {}), job = null, chase = null, tab = 'temki', open = false, F = null, tf = 0, hintT = 0, shopLock = '', confirm = 0, way = 0, filled = false, live = 0;
+  const nav = createNav(world.solids, bank), guide = createGuide(nav); let road = 0, bend = null; let S = rich(Object.assign(FRESH(), save.life || {})), job = null, chase = null, tab = 'temki', open = false, F = null, tf = 0, hintT = 0, shopLock = '', confirm = 0, way = 0, filled = false, live = 0;
   const cost = t => garage.cur === 'v09' ? Math.round(t.price * .4 / 1000) * 1000 : t.price;   // на девятку всё дешевле
   const poorFor = n => (n || 0) > 0 && n > S.m; // бесплатное доступно и в минусе
   const mods = () => (S.mods ||= {})[garage.cur] ||= {}; if (S.tune && Object.keys(S.tune).length) { S.mods = { e55: { ...S.tune }, e38: { ...S.tune }, ...S.mods }; S.tune = {}; }
@@ -144,7 +147,7 @@ export function createLife({ scene, world, bank, ground, dmg, audio, save, store
     } else {
       const bar = (n, v, lo, t) => { const r = el('div', 'stat'), i = el('i'); i.style.width = pct(lo < 0 ? (v + 100) / 200 : v / 100); const w = el('u'); w.append(i); r.append(el('b', '', n), w, el('em', '', String(Math.round(v))), el('small', '', t)); L.append(r); };
       row(kto(S), `день ${S.day}`, `Темок закрыто: ${S.done}. ${S.luck ? `Удача ещё на ${S.luck}.` : 'Поешь шаурмы, шансы вырастут.'}`); bar('Уважение', S.r, -1, 'Открывает темки, чуть поднимает шансы'); bar('Совесть', S.s, -1, 'Решает, кем тебя запомнят'); bar('Связи', S.l, 0, 'Мусора реже, отмазаться легче'); bar('Палево', S.h, 0, 'Мусора чаще. Спадает со временем');
-      const g = el('div', 'go'); for (const [k, n] of [['shaurma', 'Дорога к шаурме'], ['chaihana', 'Дорога в чайхану']]) g.append(act(n, () => go(k), !!job, 'dark')); g.append(act('Свой трек в радио', () => $('file').click(), 0, 'dark'), act('Вернуться на старт', () => { close(); onRespawn(); }, 0, 'dark'), act(confirm === 'new' ? 'Точно всё стереть?' : 'Начать жизнь заново', () => { if (confirm !== 'new') { confirm = 'new'; return phone(); } S = FRESH(); if (meet.on) meet.close(); job = null; unaim(); runs.stop(); people.gone(); people.out(); dmg.repair(); api.onfix(); applyTune(); confirm = 0; api.onnew?.(); keep(); api.hud(); toast('Новая жизнь. Девятка и 15 000 в кармане', true); tab = 'temki'; phone(); }, 0, 'dark')); L.append(g);
+      const g = el('div', 'go'); for (const [k, n] of [['shaurma', 'Дорога к шаурме'], ['chaihana', 'Дорога в чайхану']]) g.append(act(n, () => go(k), !!job, 'dark')); g.append(act('Свой трек в радио', () => $('file').click(), 0, 'dark'), act('Вернуться на старт', () => { close(); onRespawn(); }, 0, 'dark'), act(confirm === 'new' ? 'Точно всё стереть?' : 'Начать жизнь заново', () => { if (confirm !== 'new') { confirm = 'new'; return phone(); } S = rich(FRESH()); if (meet.on) meet.close(); job = null; unaim(); runs.stop(); people.gone(); people.out(); dmg.repair(); api.onfix(); applyTune(); confirm = 0; api.onnew?.(); keep(); api.hud(); toast('Новая жизнь. Девятка и 15 000 в кармане', true); tab = 'temki'; phone(); }, 0, 'dark')); L.append(g);
     }
     if (same) L.scrollTop = old;
   }

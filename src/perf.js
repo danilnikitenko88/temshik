@@ -1,6 +1,8 @@
 // Плавность: ровное время кадра, город по участкам, прогрев видеокарты
 import * as T from 'three';
 // Телефон или планшет: другой бюджет
+// Тестовый режим (?test в адресе): все машины, лаве не кончается, сохранение своё
+export const TEST = new URLSearchParams(globalThis.location?.search || '').has('test');
 export const LITE = matchMedia('(pointer:coarse)').matches;
 
 // Метки кадров дрожат на 1-2 мс. Ведём время по среднему шагу, а накопленную разницу отдаём понемногу.
