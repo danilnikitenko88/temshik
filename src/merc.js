@@ -26,6 +26,8 @@ export function soften(g, use, crease = 62, passes = 2) {
   L.push(...keep); const P = new Float32Array(L.length * 9), Q = new Float32Array(L.length * 9); L.forEach(([a, n], i) => { for (let k = 0; k < 3; k++) { a[k].toArray(P, i * 9 + k * 3); n[k].toArray(Q, i * 9 + k * 3); } });
   const o = new T.BufferGeometry(); o.setAttribute('position', new T.BufferAttribute(P, 3)); o.setAttribute('normal', new T.BufferAttribute(Q, 3)); return o;
 }
+// Диски и неон: имя, цвет, дальше шероховатость, металл, подсветка
+export const RIMS = [['чёрные', '#0b0c0e', .3, .6], ['золотые', '#c8922e', .25, .9, '#2a1a04'], ['белые', '#e6e6e2', .45, .1], ['красные', '#a01612', .3, .5, '#1c0302']], NEON = [['синий', '#2a5cff'], ['фиолетовый', '#a020ff'], ['зелёный', '#18e060'], ['красный', '#ff2010'], ['белый', '#b8c4ff']];
 // Половина детали рваная, вторая целая: собираю из целой и её отражения. Стык на оси, швов нет
 export function twinHalf(g, s = 1) {
   const p = g.attributes.position, n = g.attributes.normal, ix = g.index.array, P = [], Q = []; for (let i = 0; i < ix.length; i += 3) { const t = [ix[i], ix[i + 1], ix[i + 2]]; if (t.reduce((a, k) => a + p.getX(k), 0) * s < 0) continue; const v = t.map(k => [Math.max(0, p.getX(k) * s) * s, p.getY(k), p.getZ(k), n.getX(k), n.getY(k), n.getZ(k)]); for (const m of [1, -1]) for (const a of m > 0 ? v : [v[0], v[2], v[1]]) { const mid = Math.abs(a[0]) < 1e-5; P.push(a[0] * m, a[1], a[2]); Q.push(mid ? 0 : a[3] * m, a[4], a[5]); } }
@@ -134,6 +136,9 @@ float scr = smoothstep(.66, .98, vD * .70 + sn(vec2(vSp.y * 60., vSp.x * 7. + vS
   const dot = cv(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, '#fff'); r.addColorStop(.18, 'rgba(255,255,255,.5)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); })[0];
   const flare = (color, x, y, s, size) => { const f = new T.Sprite(new T.SpriteMaterial({ map: dot, color, blending: T.AdditiveBlending, depthWrite: false, transparent: true })); f.position.set(x, y, -s); f.scale.setScalar(size); body.add(f); return f; };
   const headF = [-.57, .57].map(x => flare('#cfe0ff', x, S.glow.hy, S.glow.hz, .42)), tailF = [-.62, .62].map(x => flare('#ff1a0a', x, S.glow.ty, -S.glow.tz, .6));
+  // Тюнинг на вид: посадка, диски, тонировка, неон под днищем
+  let low = 0, tint = false; const rim0 = [M.rim.color.clone(), M.rim.roughness, M.rim.metalness, M.rim.emissive.clone()], [glowT] = cv(64, 128, g => { g.translate(32, 64); g.scale(1, 2); const r = g.createRadialGradient(0, 0, 6, 0, 0, 32); r.addColorStop(0, '#fff'); r.addColorStop(.45, '#888'); r.addColorStop(1, '#000'); g.fillStyle = r; g.fillRect(-32, -32, 64, 64); });
+  const neon = new T.Mesh(new T.PlaneGeometry(3.5, 6.6).rotateX(-Math.PI / 2).translate(0, .05, 0), new T.MeshBasicMaterial({ map: glowT, transparent: true, opacity: .85, blending: T.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })); neon.visible = false; neon.renderOrder = 3; root.add(neon);
   const OFF = { hl: 0, hr: 0, tl: 0, tr: 0 }; let hE = null;
   const spot = new T.SpotLight('#eef2ff', 290, 95, .60, .8, 1.6); spot.position.set(0, .70, S.dim.nose - .33); spot.target.position.set(0, -.55, -16); body.add(spot, spot.target);
   // Красный отсвет стопов: на телефоне это пятно на снегу, а не ещё одна лампа для каждой точки экрана
@@ -144,10 +149,11 @@ float scr = smoothstep(.66, .98, vD * .70 + sn(vec2(vSp.y * 60., vSp.x * 7. + vS
   let radioText = '', cab = false; const ang = (f, a0, a1) => -Math.PI * lerp(a0, a1, Math.max(0, Math.min(1, f)));
   const api = {
     root, body, tris, M, N, parts, wheels, lamp: { hl: 1, hr: 1, tl: 1, tr: 1 }, mirrorT, mirrors, id: S.id, dim: { ...S.dim, front: -WL.front, rear: WL.rear, track: WL.track }, paints: S.paints, look: S.look, eye: new T.Vector3(...S.eye),
-    paint(hex) { M.paint.color.set(hex); }, holdPhone(on) { hands[1].h.visible = hands[1].arm.visible = !on && cab; }, cockpit(on) { cab = on; for (const w of wheels) w.pivot.visible = !on; for (const k in N) if (k.startsWith('trunk~')) N[k].visible = !on; for (const q of hands) q.h.visible = q.arm.visible = on; if (LITE) for (const k of ['console', 'but', 'mike', 'plastic', 'dash', 'door']) if (N[k]) N[k].visible = on; wind.visible = !on; M.glass.opacity = on ? .10 : LITE ? .80 : .62; },
+    style(q) { low = q.low ? .038 : 0; tint = !!q.tint; if (!cab) M.glass.opacity = tint ? .97 : LITE ? .80 : .62; const R = RIMS[q.rims - 1]; if (R) { M.rim.color.set(R[1]); M.rim.roughness = R[2]; M.rim.metalness = R[3]; M.rim.emissive.set(R[4] || '#000000'); } else { M.rim.color.copy(rim0[0]); M.rim.roughness = rim0[1]; M.rim.metalness = rim0[2]; M.rim.emissive.copy(rim0[3]); } neon.visible = !!q.neon; if (q.neon) neon.material.color.set(NEON[q.neon - 1][1]); },
+    paint(hex) { M.paint.color.set(hex); }, holdPhone(on) { hands[1].h.visible = hands[1].arm.visible = !on && cab; }, cockpit(on) { cab = on; for (const w of wheels) w.pivot.visible = !on; for (const k in N) if (k.startsWith('trunk~')) N[k].visible = !on; for (const q of hands) q.h.visible = q.arm.visible = on; if (LITE) for (const k of ['console', 'but', 'mike', 'plastic', 'dash', 'door']) if (N[k]) N[k].visible = on; wind.visible = !on; M.glass.opacity = on ? .10 : tint ? .97 : LITE ? .80 : .62; },
     setRadio(text) { if (text === radioText) return; radioText = text; S.radio.draw(rg, text); radioT.needsUpdate = true; },
     sync(c, y) {
-      root.position.set(c.x, y, c.z); root.rotation.y = -c.psi; body.rotation.set(c.pitch, 0, c.roll); body.position.y = -Math.abs(c.roll) * .12; cabin2.sync(body);
+      root.position.set(c.x, y, c.z); root.rotation.y = -c.psi; body.rotation.set(c.pitch, 0, c.roll); body.position.y = -Math.abs(c.roll) * .12 - low; cabin2.sync(body);
       for (const w of wheels) { if (w.front) w.pivot.rotation.y = -c.delta; w.spin.rotation.x = (w.front ? c.spinF : c.spinR) * -w.d; }
       lamp.visible = !c.dsc || (c.dscWork > .4 && performance.now() % 240 < 130); if (cab) { sw.rotation.z = -c.delta * 7.5; aim(-c.delta * 2.2); } M.paint.userData.snow.value += ((c.speed < 3 ? .62 : c.speed < 14 ? .42 : .12) - M.paint.userData.snow.value) * .0016;
       nSpeed.rotation.z = ang(c.speed * 3.6 / CL.speed[4], ...CL.speed[5]); nRpm.rotation.z = ang(c.rpm / 7000, ...CL.rpm[4]);

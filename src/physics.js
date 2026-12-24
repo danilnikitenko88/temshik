@@ -207,7 +207,7 @@ function substep(c, inp, dt) {
   c.speed = Math.hypot(c.u, c.v);
   c.beta = c.speed > 1.5 ? Math.atan2(c.v, Math.max(0.5, Math.abs(c.u))) : c.beta * 0.95;
   // Кузов на пружинах
-  c.rollV += ((c.ay * C.roll[0] - c.roll) * C.roll[1] - C.roll[2] * c.rollV) * dt; c.roll += c.rollV * dt;
+  c.rollV += ((c.ay * C.roll[0] * (c.soft ?? 1) - c.roll) * C.roll[1] - C.roll[2] * c.rollV) * dt; c.roll += c.rollV * dt;
   c.pitchV += ((c.ax * C.dive[0] - c.pitch) * C.dive[1] - C.dive[2] * c.pitchV) * dt; c.pitch += c.pitchV * dt;
   c.spinF += c.wf * dt; c.spinR += c.wr * dt;
 }

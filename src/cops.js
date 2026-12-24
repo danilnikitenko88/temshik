@@ -31,7 +31,7 @@ export function createCops({ scene, solids, nav, ground, bank, onHit, say }) {
   function update(dt, me) {
     if (!api.on) return; t += dt; api.time += dt; flash(t); const lv = Math.min(4, api.base + (api.time / 34 | 0)); if (lv > api.level) { api.level = lv; say(lv >= 4 ? 'Подняли весь отдел!' : 'Подъехала подмога'); }
     for (let i = 0; i <= api.level; i++) if (!list[i].on) place(list[i], me, 95);
-    api.near = 999; let seen = false, grab = false; const far = sight(me); api.lurk = !!me.dark && me.speed < 3 && yard(me.x, me.z);
+    api.near = 999; let seen = false, grab = false; const far = sight(me) * (api.clear || 1); api.lurk = !!me.dark && me.speed < 3 && yard(me.x, me.z);
     for (const p of list) { if (!p.on) continue; const c = p.c, dx = me.x - c.x, dz = me.z - c.z, d = Math.hypot(dx, dz); p.d = d; api.near = Math.min(api.near, d); const front = (dx * Math.sin(c.psi) - dz * Math.cos(c.psi)) / (d || 1); p.see = d < (me.dark ? 7 : 11) || d < far && (front > .25 || d < 18) && nav.sees(c.x, c.z, me.x, me.z); if (p.see) seen = true; if (d < 7) grab = true; }
     api.seen = seen; if (seen) { api.met = true; const s = Math.sin(me.psi), q = Math.cos(me.psi); last = { x: me.x, z: me.z, vx: me.u * s + me.v * q, vz: -me.u * q + me.v * s, t: 0 }; } else last.t += dt;
     // Цели: первый висит на хвосте, остальные режут путь

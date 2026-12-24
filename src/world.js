@@ -13,7 +13,7 @@ const GAP = 11;
 export function buildWorld(scene) {
   const solids = [], sky = new T.Color('#262838');
   scene.fog = new T.FogExp2(sky, 0.0068); scene.background = sky; rear.fog = new T.FogExp2('#2a2836', .010); rear.background = new T.Color('#2a2836');
-  scene.add(new T.HemisphereLight('#8e94ac', '#57505a', 1.45));
+  const hemi = new T.HemisphereLight('#8e94ac', '#57505a', 1.45); scene.add(hemi);
   const moon = new T.DirectionalLight('#b9c2de', .65); moon.position.set(-60, 90, 40); scene.add(moon);
   const mirrored = new T.Group(); mirrored.scale.y = -1; scene.add(mirrored);
   const both = m => { m.geometry.isBufferGeometry && m.geometry.attributes.position.count > 400 && !m.isPoints && !m.isInstancedMesh && m.material.side !== T.BackSide ? m.userData.city = 330 : m.userData.far ??= 260; scene.add(m); if (!LITE) { const k = m.clone(); k.renderOrder = -1; mirrored.add(k); } return m; };
@@ -217,7 +217,10 @@ export function buildWorld(scene) {
   const o = new T.Object3D(); const put = (c, i) => { o.position.set(c.x, c.y + Math.sin(Math.min(1.57, c.tilt)) * .14, c.z); o.rotation.set(0, c.a, 0); o.rotateX(c.tilt); o.updateMatrix(); coneM.setMatrixAt(i, o.matrix); }; cones.forEach(put);
 
   return {
-    solids, lampPos, snow(cam) { for (const k of skies) { k.position.x = cam.position.x; k.position.z = cam.position.z; } },
+    solids, lampPos,
+    // Погода: небо, туман и свет. Числа и цвета приходят из live.js
+    mood(v) { const g = skyT.image.getContext('2d'), r = g.createLinearGradient(0, 0, 0, 256); [0, .5, .82, 1].forEach((k, i) => r.addColorStop(k, '#' + v.sky[i].getHexString())); g.fillStyle = r; g.fillRect(0, 0, 4, 256); skyT.needsUpdate = true; scene.fog.color.copy(v.fog); scene.background.copy(v.fog); scene.fog.density = v.d; rear.fog.color.copy(v.fog); rear.background.copy(v.fog); rear.fog.density = Math.max(.010, v.d); hemi.color.copy(v.up); hemi.groundColor.copy(v.dn); hemi.intensity = v.h; moon.color.copy(v.sun); moon.intensity = v.s; },
+    snow(cam) { for (const k of skies) { k.position.x = cam.position.x; k.position.z = cam.position.z; } },
     resetCones() { cones.forEach((c, i) => { Object.assign(c, { x: c.hx, z: c.hz, y: 0, vx: 0, vy: 0, vz: 0, tilt: 0, on: false }); put(c, i); }); coneM.instanceMatrix.needsUpdate = true; },
     update(car, dt) {
       if ((pT -= dt) < 0) { pT = .5; showParked(car); }

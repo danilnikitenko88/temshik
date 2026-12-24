@@ -12,12 +12,13 @@ function head(k, y, z) {
   if (k.kind === 'hair') g.push(tint(ball(.115, 0, y + .04, z + .022, [.98, 1, 1.02]), H));
   return g;
 }
-const mat = new T.MeshLambertMaterial({ vertexColors: true, emissive: '#2a2620', emissiveIntensity: .5 });
+export const skin = new T.MeshLambertMaterial({ vertexColors: true, emissive: '#2a2620', emissiveIntensity: .5 });
 const stand = k => mergeGeometries([...[-.09, .09].map(x => tint(cap(.075, .62, x, .42, 0), '#1c1d24')), ...[-.09, .09].map(x => tint(new T.BoxGeometry(.11, .08, .26).translate(x, .04, -.05), '#0c0c0e')), tint(cap(.19, .42, 0, 1.08, 0).scale(1, 1, .75), k.coat), ...[-1, 1].map(s => tint(cap(.062, .46, s * .245, 1.07, -.02, .12, s * .12), k.coat)), ...head(k, 1.57, 0)]).scale(k.h, k.h, k.h);
 // Сидит: ноги вперёд, руки на коленях. Ноль в точке подушки сиденья
 const sit = k => mergeGeometries([...[-.09, .09].map(x => tint(cap(.075, .34, x, .06, -.24, Math.PI / 2), '#1c1d24')), tint(cap(.175, .30, 0, .28, .02, -.16).scale(1.05, 1, .85), k.coat), ...[-1, 1].map(s => tint(cap(.055, .30, s * .20, .24, -.10, .95), k.coat)), ...head(k, .68, .05)]).scale(k.h, k.h, k.h);
+export const figure = k => stand(k);
 export function createPeople(scene, ground) {
-  const cache = {}, geo = (k, f, look) => cache[k + f.name] ??= f(look), w = new T.Mesh(new T.BufferGeometry(), mat), s = new T.Mesh(new T.BufferGeometry(), mat); w.visible = s.visible = false; scene.add(w); s.layers.set(1); let t = 0;
+  const cache = {}, geo = (k, f, look) => cache[k + f.name] ??= f(look), w = new T.Mesh(new T.BufferGeometry(), skin), s = new T.Mesh(new T.BufferGeometry(), skin); w.visible = s.visible = false; scene.add(w); s.layers.set(1); let t = 0;
   return {
     wait(id, look, x, z, face) { w.geometry = geo(id, stand, look); w.position.set(x, ground(x, z), z); w.userData.a = face; w.visible = true; },
     gone() { w.visible = false; },
