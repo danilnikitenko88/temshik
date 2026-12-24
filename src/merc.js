@@ -177,6 +177,17 @@ ${S.rust ? `float rs = 0.; if (uRust > 0.) { rs = uRust * smoothstep(.62, .70, s
   api.setRadio('ТЕМА FM'); api.cockpit(false); return api;
 }
 
+// Звезда на багажнике: при облегчении модели её смяло. Вырезаем остатки и ставим ровную: кольцо и три гранёных луча
+function restar(m) {
+  const g = m.geometry, p = g.attributes.position, q = g.attributes.normal, P = [], Q = [], I = [], v = new T.Vector3(), own = i => Math.abs(p.getX(i)) < .08 && p.getY(i) > .915;
+  for (let i = 0; i < p.count; i++) { P.push(p.getX(i), p.getY(i), p.getZ(i)); Q.push(q.getX(i), q.getY(i), q.getZ(i)); }
+  for (let i = 0; i < g.index.count; i += 3) { const t = [0, 1, 2].map(k => g.index.getX(i + k)); if (!t.every(own)) I.push(...t); }
+  const R = .0375, star = new T.BufferGeometry(), f = [], at = i => { const a = Math.PI / 2 + i * Math.PI / 3, r = i % 2 ? .0078 : R; return [Math.cos(a) * r, Math.sin(a) * r, i % 2 ? .0005 : .0015]; };
+  for (let i = 0; i < 6; i++) f.push(0, 0, .0065, ...at(i), ...at((i + 1) % 6)); star.setAttribute('position', new T.Float32BufferAttribute(f, 3)); star.computeVertexNormals();
+  const ring = new T.TorusGeometry(R, .0034, 8, 40).toNonIndexed(); ring.deleteAttribute('uv');
+  for (const k of [star, ring]) { k.rotateX(-.32).translate(0, .963, 2.4155); const a = k.attributes; for (let i = 0; i < a.position.count; i++) { I.push(P.length / 3); P.push(...v.fromBufferAttribute(a.position, i)); Q.push(...v.fromBufferAttribute(a.normal, i)); } }
+  const n = new T.BufferGeometry(); n.setAttribute('position', new T.Float32BufferAttribute(P, 3)); n.setAttribute('normal', new T.Float32BufferAttribute(Q, 3)); n.setIndex(I); n.computeBoundingSphere(); m.geometry = n;
+}
 const E55 = {
   id: 'e55', paints: PAINTS55, file: () => import('../assets/e55-model.js'), eye: [-.385, 1.152, .250], look: -.140, dim: { nose: -2.14, tail: 2.48, hw: .87, axle: 1.38, steam: 1.75 }, axle: { track: .722, y: .345, front: -1.36, rear: 1.395 },
   parts: [['bf', [0, .45, -1.95], [0, .44, -1.95], -1.95], ['br', [0, .48, 2.15], [0, .48, 2.15], 2.15], ['hood', [0, .985, -.74], [0, .9, -1.4], -1.4], ['trunk', [0, 1.05, 1.82], [0, .9, 2.1], 2.1]],
@@ -194,6 +205,7 @@ const E55 = {
   } },
   radio: { px: [512, 256], size: [.165, .0825], at: [-.005, .753, -.397], tilt: -.19, draw(rg, text) { rg.fillStyle = '#0d0b18'; rg.fillRect(0, 0, 512, 256); rg.fillStyle = '#e9e4ff'; rg.textBaseline = 'middle'; rg.font = 'bold 52px Arial'; rg.fillText(text.slice(0, 16), 24, 104); rg.font = '30px Arial'; rg.fillStyle = '#8f83d8'; rg.fillText('AUDIO    FM    CD', 24, 38); rg.fillText('Громкость ▮▮▮▮▮▮▯▯', 24, 206); } },
   fix(N, { M, std, cabin, use, cv }) {
+    restar(N['trunk~chrome']);
     N.s_plastic.geometry = twinHalf(N.s_plastic.geometry);
     // Решётка у стекла в модели собрана треугольником и смотрится дырой: ровная крышка и мелкая перфорация
     const top = (x, y, z) => Math.abs(x) < .166 && y > .940 && y < 1.010 && z > -.780 && z < -.546 && y > .9395 + (-.546 - z) * .275 - .012; without(N.plastic.geometry, top);
