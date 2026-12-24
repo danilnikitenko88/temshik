@@ -63,18 +63,19 @@ export async function loadCar(S) {
   S.mats?.(M, { std, glow, leatherT, woodT });
   const matOf = { derevo: M.wood, mike: M.mats, wind: M.glass, w_rim: M.rim, w_tyre: M.rubber, w_disc: M.disc, w_caliper: M.caliper, s_plastic: M.leather, s_chrome: M.chrome, scr: M.mats, pipe: M.steel, s_but: M.but, s_logo: M.logo, mir_l: M.mats, mir_r: M.mats, mir_c: M.mats };
   // Снег лежит на том, что смотрит вверх; на скорости его сдувает
-  M.paint.userData.snow = { value: .45 };
+  M.paint.userData.snow = { value: .45 }; const rust = { value: S.rust ? 1 : 0 };
   M.paint.onBeforeCompile = sh => {
-    sh.uniforms.uSnow = M.paint.userData.snow;
+    sh.uniforms.uSnow = M.paint.userData.snow; sh.uniforms.uRust = rust;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float dmg; varying float vD; varying vec3 vSp; varying float vUp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSp = position; vUp = normal.y; vD = dmg;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying float vD; varying vec3 vSp; varying float vUp; uniform float uSnow;
+varying float vD; varying vec3 vSp; varying float vUp; uniform float uSnow, uRust;
 float sh1(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
 float sn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(sh1(i), sh1(i+vec2(1,0)), f.x), mix(sh1(i+vec2(0,1)), sh1(i+vec2(1,1)), f.x), f.y); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 float n1 = sn(vSp.xz * 5.) * .6 + sn(vSp.xz * 17.) * .3 + sn(vSp.xz * 60.) * .1;
 float lay = smoothstep(.80, .97, abs(vUp)) * smoothstep(.52, .82, n1 + uSnow * .42 - .06) * step(.6, vSp.y); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.80, .84, .92), lay * .85);
-float scr = smoothstep(.66, .98, vD * .70 + sn(vec2(vSp.y * 60., vSp.x * 7. + vSp.z * 7.)) * .42 * step(.04, vD) + sn(vSp.xy * 9. + vSp.z * 8.) * .22 * step(.04, vD) - .12); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.10, .105, .115), scr * .75);`)
+float scr = smoothstep(.66, .98, vD * .70 + sn(vec2(vSp.y * 60., vSp.x * 7. + vSp.z * 7.)) * .42 * step(.04, vD) + sn(vSp.xy * 9. + vSp.z * 8.) * .22 * step(.04, vD) - .12); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.10, .105, .115), scr * .75);
+${S.rust ? `float rs = 0.; if (uRust > 0.) { rs = uRust * smoothstep(.62, .70, sn(vSp.xy * 6. + vSp.z * 7.) * .45 + sn(vSp.zy * 21. + vSp.x * 9.) * .20 + (${S.rust})); vec3 rc = mix(vec3(.045, .016, .008), vec3(.20, .070, .022), sn(vSp.zy * 55. + vSp.x * 40.)); diffuseColor.rgb = mix(diffuseColor.rgb * (1. - .22 * uRust), rc, rs * (1. - lay)); scr = max(scr, rs); }` : ''}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .95, max(lay, scr * .7));').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1. - lay;')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= 1. - max(lay, scr);');
   };
@@ -93,7 +94,7 @@ float scr = smoothstep(.66, .98, vD * .70 + sn(vec2(vSp.y * 60., vSp.x * 7. + vS
   if (S.soft) for (const [k, use] of Object.entries(S.soft)) N[k].geometry = soften(N[k].geometry, use);
   // Детали, которые живут отдельно: ось, центр, длина от центра машины
   const parts = {}; for (const [k, home, c, z] of S.parts) { const g = new T.Group(), inn = new T.Group(); g.position.set(...home); inn.position.set(...home.map(v => -v)); g.add(inn); body.add(g); parts[k] = { g, in: inn, home, c: new T.Vector3(...c), z }; }
-  for (const k in N) { if (/^([ws]|mir)_/.test(k)) continue; (parts[k.split('~')[0]]?.in || body).add(N[k]); if (/~(lens|taillens|glass)$/.test(k)) N[k].renderOrder = 3; } const wind = N['wind~glass'];
+  for (const k in N) { if (/^([ws]|mir)_/.test(k)) continue; (parts[S.own?.[k.split('~')[0]] || k.split('~')[0]]?.in || body).add(N[k]); if (/~(lens|taillens|glass)$/.test(k)) N[k].renderOrder = 3; } const wind = N['wind~glass'];
   S.fix?.(N, { M, std, cabin, use: cabin2.use, cv: canvasTex });
   if (S.trim) body.add(new T.Mesh(mergeGeometries(S.trim()), M.dash));
   // За бамперами: усилитель и радиатор, иначе в дыру видно пустоту
@@ -146,11 +147,11 @@ float scr = smoothstep(.66, .98, vD * .70 + sn(vec2(vSp.y * 60., vSp.x * 7. + vS
   else { brakeL = new T.PointLight('#ff2010', 1.2, 7, 1.6); brakeL.position.set(0, .55, S.dim.tail + 1.02); body.add(brakeL); }
   const shT = cv(128, 128, (g) => { const r = g.createRadialGradient(64, 64, 10, 64, 64, 64); r.addColorStop(0, 'rgba(0,0,0,.95)'); r.addColorStop(.6, 'rgba(0,0,0,.75)'); r.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); })[0];
   const shadow = new T.Mesh(new T.PlaneGeometry(2.6, S.dim.tail - S.dim.nose + 1.05).rotateX(-Math.PI / 2).translate(0, 0, S.shade || 0), new T.MeshBasicMaterial({ map: shT, transparent: true, depthWrite: false })); shadow.position.y = .025; shadow.renderOrder = 2; root.add(shadow);
-  let radioText = '', cab = false; const ang = (f, a0, a1) => -Math.PI * lerp(a0, a1, Math.max(0, Math.min(1, f)));
+  let radioText = '', cab = false, fresh = false; const prime = M.primer?.color.clone(); const ang = (f, a0, a1) => -Math.PI * lerp(a0, a1, Math.max(0, Math.min(1, f)));
   const api = {
     root, body, tris, M, N, parts, wheels, lamp: { hl: 1, hr: 1, tl: 1, tr: 1 }, mirrorT, mirrors, id: S.id, dim: { ...S.dim, front: -WL.front, rear: WL.rear, track: WL.track }, paints: S.paints, look: S.look, eye: new T.Vector3(...S.eye),
-    style(q) { low = q.low ? .038 : 0; tint = !!q.tint; if (!cab) M.glass.opacity = tint ? .97 : LITE ? .80 : .62; const R = RIMS[q.rims - 1]; if (R) { M.rim.color.set(R[1]); M.rim.roughness = R[2]; M.rim.metalness = R[3]; M.rim.emissive.set(R[4] || '#000000'); } else { M.rim.color.copy(rim0[0]); M.rim.roughness = rim0[1]; M.rim.metalness = rim0[2]; M.rim.emissive.copy(rim0[3]); } neon.visible = !!q.neon; if (q.neon) neon.material.color.set(NEON[q.neon - 1][1]); },
-    paint(hex) { M.paint.color.set(hex); }, holdPhone(on) { hands[1].h.visible = hands[1].arm.visible = !on && cab; }, cockpit(on) { cab = on; for (const w of wheels) w.pivot.visible = !on; for (const k in N) if (k.startsWith('trunk~')) N[k].visible = !on; for (const q of hands) q.h.visible = q.arm.visible = on; if (LITE) for (const k of ['console', 'but', 'mike', 'plastic', 'dash', 'door']) if (N[k]) N[k].visible = on; wind.visible = !on; M.glass.opacity = on ? .10 : tint ? .97 : LITE ? .80 : .62; },
+    style(q) { rust.value = S.rust && !q.fresh ? 1 : 0; if (M.primer) { fresh = !!q.fresh; M.primer.color.copy(fresh ? M.paint.color : prime); M.primer.roughness = fresh ? .34 : .85; } low = q.low ? .038 : 0; tint = !!q.tint; if (!cab) M.glass.opacity = tint ? .97 : LITE ? .80 : .62; const R = RIMS[q.rims - 1]; if (R) { M.rim.color.set(R[1]); M.rim.roughness = R[2]; M.rim.metalness = R[3]; M.rim.emissive.set(R[4] || '#000000'); } else { M.rim.color.copy(rim0[0]); M.rim.roughness = rim0[1]; M.rim.metalness = rim0[2]; M.rim.emissive.copy(rim0[3]); } neon.visible = !!q.neon; if (q.neon) neon.material.color.set(NEON[q.neon - 1][1]); },
+    paint(hex) { M.paint.color.set(hex); if (fresh) M.primer.color.set(hex); }, holdPhone(on) { hands[1].h.visible = hands[1].arm.visible = !on && cab; }, cockpit(on) { cab = on; for (const w of wheels) w.pivot.visible = !on; for (const k in N) if (k.startsWith('trunk~')) N[k].visible = !on; for (const q of hands) q.h.visible = q.arm.visible = on; if (LITE) for (const k of ['console', 'but', 'mike', 'plastic', 'dash', 'door']) if (N[k]) N[k].visible = on; wind.visible = !on; M.glass.opacity = on ? .10 : tint ? .97 : LITE ? .80 : .62; },
     setRadio(text) { if (text === radioText) return; radioText = text; S.radio.draw(rg, text); radioT.needsUpdate = true; },
     sync(c, y) {
       root.position.set(c.x, y, c.z); root.rotation.y = -c.psi; body.rotation.set(c.pitch, 0, c.roll); body.position.y = -Math.abs(c.roll) * .12 - low; cabin2.sync(body);

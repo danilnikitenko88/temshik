@@ -3,7 +3,7 @@
 // Оси кузова: x вправо, y вверх, z назад (нос в минусе).
 import * as T from 'three';
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), step = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-const SOFT = new Set(['paint', 'black', 'chrome', 'reflector', 'head', 'lens', 'amber', 'tail', 'taillens', 'rev', 'logo']), INNER = new Set(['plastic', 'mats', 'door']);   // обшивка мнётся чуть сильнее, чтобы не торчала сквозь металл
+const SOFT = new Set(['paint', 'primer', 'black', 'chrome', 'reflector', 'head', 'lens', 'amber', 'tail', 'taillens', 'rev', 'logo']), INNER = new Set(['plastic', 'mats', 'door']);   // обшивка мнётся чуть сильнее, чтобы не торчала сквозь металл
 
 export function createDamage({ scene, model, ground, sound }) {
   const { body, N, parts, M, dim } = model, meshes = [];

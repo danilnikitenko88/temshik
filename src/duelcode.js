@@ -15,7 +15,7 @@ export function decode(code) {
   try {
     if (typeof code !== 'string' || code.length > 2400 || !/^[\w-]+$/.test(code)) return null; const b = Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)); let i = 0; const u = () => { if (i >= b.length) throw 0; return b[i++]; }, w = () => u() << 8 | u(), s8 = () => u() << 24 >> 24, s16 = () => w() << 16 >> 16;
     if (b.length < 20 || (b[b.length - 2] << 8 | b[b.length - 1]) !== sum(b, b.length - 2) || u() !== VER) return null;
-    const track = u(), car = u(), cs = w(), pts = w(), nl = u(), name = cleanName(new TextDecoder().decode(b.slice(i, i += nl))) || 'Темщик', n = w(); if (n < 10 || n > MAXN || car > 1 || b.length !== i + 4 + n * 3 - 2 + 2 || Math.abs(cs / 100 - (n - 1) * STEP) > .7) return null;
+    const track = u(), car = u(), cs = w(), pts = w(), nl = u(), name = cleanName(new TextDecoder().decode(b.slice(i, i += nl))) || 'Темщик', n = w(); if (n < 10 || n > MAXN || car > 2 || b.length !== i + 4 + n * 3 - 2 + 2 || Math.abs(cs / 100 - (n - 1) * STEP) > .7) return null;
     let x = s16(), z = s16(), vx = 0, vz = 0; const path = []; for (let k = 0; k < n; k++) { if (k) { vx += s8(); vz += s8(); x += vx; z += vz; } if (Math.abs(x) > 6000 || Math.abs(z) > 6000) return null; path.push([x / Q, z / Q, u() / 256 * TAU]); }
     return { track, car, cs, pts, name, path, code };
   } catch { return null; }

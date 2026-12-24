@@ -1,9 +1,11 @@
 // Звук целиком синтезирован: V8 с компрессором, V12, шорох снега, две радиостанции. Плюс свои треки.
 // V12 по полутактам: порядок 6 это вспышки всех цилиндров, 3 и 1.5 это один ряд и половина ряда.
 // На записях 750iL на холостых слышна почти одна шестая, а под газом главными становятся 1.5 и 3.
-export function v12Wave(d, sr, NC, cyc, load) {
+// Рядная четвёрка: по записям 2109 и 21099 звучат порядки 2 и 4, выше 6 и 8, половинных почти нет, оттого звук сухой и ровный.
+const I4 = [{ 1: .05, 2: 1, 3: .13, 4: .82, 5: .14, 6: .42, 8: .36, 10: .16, 12: .16 }, { 1: .06, 2: 1, 3: .24, 4: .62, 5: .22, 6: .40, 7: .12, 8: .34, 10: .24, 12: .22, 14: .14, 16: .12 }];
+export function v12Wave(d, sr, NC, cyc, load, four) {
   const len = d.length, two = Math.PI * 2, N = 2048, bank = [];
-  const amp = o => load ? ({ 1.5: 1, 3: 1, 4.5: .5, 6: .5, 7.5: .42, 9: .5, 12: .42 }[o] ?? (o % 1.5 ? .07 : .9 / (1 + o / 5))) * (o > 12 ? 12 / o : 1)
+  const amp = o => four ? (I4[load][o] ?? (o % 1 ? .03 : .05)) * (o > 16 ? 16 / o : 1) : load ? ({ 1.5: 1, 3: 1, 4.5: .5, 6: .5, 7.5: .42, 9: .5, 12: .42 }[o] ?? (o % 1.5 ? .07 : .9 / (1 + o / 5))) * (o > 12 ? 12 / o : 1)
     : ({ 1.5: .07, 3: .16, 6: 1, 9: .08, 12: .24, 18: .10 }[o] ?? (o % 1.5 ? .025 : .05)) * (o > 18 ? 18 / o : 1);
   const ph = Array.from({ length: 97 }, (_, h) => h * h * .37 % two);
   // Четыре чуть разных цикла по очереди, чтобы петля не звучала органом
@@ -40,12 +42,12 @@ export function createAudio() {
     // V12 идёт своей цепью. С оборотами меняется только нота, а резонансы кузова и выхлопа стоят на месте:
     // если тянуть вверх и их, большой мотор звучит как малолитражка.
     const g8 = A.createGain(), g12 = G(0), flt = (type, f, q, g) => { const b = A.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.gain.value = g || 0; return b; };
-    const layer = load => { const b = A.createBuffer(1, len, A.sampleRate), x = A.createBufferSource(), g = A.createGain(); v12Wave(b.getChannelData(0), A.sampleRate, NC, cyc, load); x.buffer = b; x.loop = true; x.connect(g); x.start(); return { x, g }; };
+    const layer = (load, four) => { const b = A.createBuffer(1, len, A.sampleRate), x = A.createBufferSource(), g = A.createGain(); v12Wave(b.getChannelData(0), A.sampleRate, NC, cyc, load, four); x.buffer = b; x.loop = true; x.connect(g); x.start(); return { x, g }; };
     const idle = layer(0), pull = layer(1), pre = A.createGain(), sat = A.createWaveShaper(), low = flt('lowpass', 420, .5), f1 = flt('peaking', 130, .8, 8), f2 = flt('peaking', 270, 1.1, 5), f3 = flt('peaking', 620, 1, 4), hp = flt('highpass', 38, .7), top = flt('lowpass', 1500, .5);
     sat.curve = Float32Array.from({ length: 513 }, (_, i) => { const x = i / 256 - 1; return Math.tanh(x * 1.5 + .18) - Math.tanh(.18); }); sat.oversample = '2x';
     const air = A.createBufferSource(), ag = G(0, g12), ab = flt('bandpass', 1100, .35); air.buffer = nb; air.loop = true; air.connect(ab).connect(ag); air.start();
-    idle.g.connect(pre); pull.g.connect(pre); pre.connect(sat).connect(hp).connect(f1).connect(f2).connect(f3).connect(low).connect(top).connect(g12);
-    const v12 = { idle, pull, pre, low, top, f3, ag, g12 }; g8.connect(drv);
+    idle.g.connect(pre); pull.g.connect(pre); const idle4 = layer(0, true), pull4 = layer(1, true); for (const l of [idle4, pull4]) { l.g.gain.value = 0; l.g.connect(pre); } pre.connect(sat).connect(hp).connect(f1).connect(f2).connect(f3).connect(low).connect(top).connect(g12);
+    const v12 = { idle, pull, idle4, pull4, pre, low, top, f1, f2, f3, ag, g12 }; g8.connect(drv);
     const v8 = A.createBufferSource(); v8.buffer = eb; v8.loop = true; v8.connect(g8); drv.connect(sh).connect(body).connect(bark).connect(lp).connect(eg); v8.start();
     // Компрессор: свист шестерён, громче с газом и оборотами
     const wg = G(0), wh = [[1, .6], [1.007, .4], [2, .25]].map(([k, v]) => { const x = A.createOscillator(); x.type = 'sine'; x.connect(G(v, wg)); x.start(); return [x, k]; });
@@ -53,7 +55,7 @@ export function createAudio() {
     const loop = (type, f, Q) => { const n = A.createBufferSource(); n.buffer = nb; n.loop = true; const b = A.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = Q; const g = G(0); n.connect(b).connect(g); n.start(); return { b, g }; };
     tuneEngine(); sq = [loop('bandpass', 820, .7), loop('bandpass', 2400, .9)]; wind = loop('lowpass', 480, .4); music = G(.5); play();
   };
-  const tuneEngine = () => { if (!eng) return; const b = kind === 'e38'; eng.g8.gain.value = b ? 0 : 1; eng.eg.disconnect(); if (!b) eng.eg.connect(master); eng.v12.g12.disconnect(); if (b) eng.v12.g12.connect(master); if (!b) glide(eng.v12.g12.gain, 0, A.currentTime, .03); eng.pops = 0; };
+  const tuneEngine = () => { if (!eng) return; const b = kind !== 'e55', n = kind === 'v09', V = eng.v12; eng.g8.gain.value = b ? 0 : 1; for (const [f, x, y] of [[V.f1, 130, 165], [V.f2, 270, 330], [V.f3, 620, 860]]) f.frequency.value = n ? y : x; for (const l of n ? [V.idle, V.pull] : [V.idle4, V.pull4]) glide(l.g.gain, 0, A.currentTime, .03); eng.eg.disconnect(); if (!b) eng.eg.connect(master); eng.v12.g12.disconnect(); if (b) eng.v12.g12.connect(master); if (!b) glide(eng.v12.g12.gain, 0, A.currentTime, .03); eng.pops = 0; };
   // --- Радио ---
   const env = (g, t, a, d) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(a, t + .004); g.gain.exponentialRampToValueAtTime(.0001, t + d); };
   const tone = (t, f, d, a, type, f2, cut) => { const o = A.createOscillator(), g = A.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + .09); env(g, t, a, d); let n = o; if (cut) { const l = A.createBiquadFilter(); l.frequency.value = cut; o.connect(l); n = l; } n.connect(g).connect(music); o.start(t); o.stop(t + d + .05); };
@@ -120,14 +122,14 @@ export function createAudio() {
     cone() { if (!A) return; const m = music; music = master; tone(A.currentTime, 210, .1, .4, 'triangle', 90); music = m; },
     update(c, inside) {
       if (!A) return; const t = A.currentTime, rev = c.rpm / 6500, load = c.gas * (c.dscWork > .4 ? .7 : 1);
-      const big = kind === 'e38'; glide(eng.v8.playbackRate, c.rpm / eng.REF, t, .02); glide(eng.drv.gain, .55 + load * 1.5, t, .05); glide(eng.bark.gain, load * 7 * rev, t, .06);
+      const four = kind === 'v09', big = kind !== 'e55'; glide(eng.v8.playbackRate, c.rpm / eng.REF, t, .02); glide(eng.drv.gain, .55 + load * 1.5, t, .05); glide(eng.bark.gain, load * 7 * rev, t, .06);
       glide(eng.lp.frequency, (inside ? 330 : 700) + load * (inside ? 900 : 3200) + c.rpm * (inside ? .10 : .22), t, .05); glide(eng.eg.gain, (.13 + load * .20 + rev * .10) * (inside ? .9 : 1), t, .05);
       if (big) {
         const v = eng.v12, k = Math.min(1, load * .9 + Math.max(0, rev - .16) * 1.1);
-        for (const l of [v.idle, v.pull]) glide(l.x.playbackRate, c.rpm / eng.REF, t, .04);
-        glide(v.idle.g.gain, Math.sqrt(1 - k), t, .07); glide(v.pull.g.gain, Math.sqrt(k), t, .07); glide(v.pre.gain, .8 + load * 1.1, t, .06);
-        glide(v.low.frequency, (inside ? 260 : 340) + load * (inside ? 160 : 420), t, .06); glide(v.top.frequency, inside ? 1100 : 1500 + load * 1500, t, .06); glide(v.f3.gain, load * (inside ? 3 : 6), t, .06);
-        glide(v.ag.gain, (.035 + load * .13) * (.3 + rev) * (inside ? .5 : 1), t, .08); glide(v.g12.gain, (.16 + load * .20 + rev * .08) * (inside ? .9 : 1), t, .05);
+        const I = four ? v.idle4 : v.idle, P = four ? v.pull4 : v.pull; for (const l of [I, P]) glide(l.x.playbackRate, c.rpm / eng.REF, t, .04);
+        glide(I.g.gain, Math.sqrt(1 - k), t, .07); glide(P.g.gain, Math.sqrt(k), t, .07); glide(v.pre.gain, .8 + load * 1.1, t, .06);
+        glide(v.low.frequency, four ? (inside ? 420 : 620) + load * (inside ? 260 : 700) : (inside ? 260 : 340) + load * (inside ? 160 : 420), t, .06); glide(v.top.frequency, four ? inside ? 1700 : 2400 + load * 1800 : inside ? 1100 : 1500 + load * 1500, t, .06); glide(v.f3.gain, load * (inside ? 3 : 6), t, .06);
+        glide(v.ag.gain, (.035 + load * .13) * (.3 + rev) * (inside ? .5 : 1), t, .08); glide(v.g12.gain, (four ? .82 : 1) * (.16 + load * .20 + rev * .08) * (inside ? .9 : 1), t, .05);
       }
       for (const [o, k] of eng.wh) glide(o.frequency, Math.max(60, c.rpm / 60 * 23 * k), t, .03); glide(eng.wg.gain, (big ? 0 : 1) * load * Math.max(0, rev - .22) * (inside ? .045 : .060), t, .07);
       // Сброс газа на оборотах: хлопки в выхлоп

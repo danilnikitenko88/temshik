@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { createCar, stepCar, shiftCar, collide, SPECS } from './physics.js';
 import { loadE55 } from './merc.js';
+import { loadV09 } from './v09.js';
 import { loadE38 } from './bmw.js';
 import { buildWorld, nightEnv } from './world.js';
 import { ground, cast } from './grid.js';
@@ -22,9 +23,11 @@ const scene = new T.Scene(), camera = new T.PerspectiveCamera(55, 2, .05, 1300);
 scene.environment = nightEnv(renderer); scene.environmentIntensity = .8;
 const world = buildWorld(scene), audio = createAudio(), SPAWN = [0, 44, 0], clock = createClock(); camera.layers.enable(1); const cull = chunk(scene);
 // Гараж: вторая машина грузится, только когда её выбрали. У каждой свои вмятины и свой цвет
-const CARS = [{ id: 'e55', n: 'E55 AMG', load: loadE55, txt: 'V8 с компрессором, 476 сил. Злой, резкий, срывается сразу.' }, { id: 'e38', n: 'BMW 750iL', load: loadE38, txt: 'V12, 326 сил, длинная база. Плывёт вальяжно, в занос уходит лениво и широко.' }], rigs = {};
+const CARS = [{ id: 'e55', n: 'E55 AMG', price: 900000, load: loadE55, txt: 'V8 с компрессором, 476 сил. Злой, резкий, срывается сразу.' }, { id: 'e38', n: 'BMW 750iL', price: 450000, load: loadE38, txt: 'V12, 326 сил, длинная база. Плывёт вальяжно, в занос уходит лениво и широко.' }, { id: 'v09', n: 'Девятка', price: 0, load: loadV09, txt: '1.5, 72 силы, передний привод, ржавчина бесплатно. Боком только с ручника, зато газом вытягивает.' }], rigs = {}, SHOW = [...CARS].sort((a, b) => a.price - b.price);
+// Новая жизнь начинается с девятки. Кто играл раньше, оставляет себе обе машины
+const novice = !save.cars && !save.life && !save.best && !save.car; save.cars ||= novice ? ['v09'] : ['v09', 'e38', 'e55']; const has = id => save.cars.includes(id);
 async function rig(id) { if (rigs[id]) return rigs[id]; const m = await CARS.find(q => q.id === id).load(); m.glass = createGlass(renderer, m); m.root.visible = false; scene.add(m.root); single(m.root); m.root.traverse(o => { if (o.isMesh || o.isSprite) o.layers.set(1); if (o.isMesh && !o.renderOrder && !o.material.transparent) o.renderOrder = -2; }); const d = createDamage({ scene, model: m, ground, sound: (p, ev) => audio.wreck(p, ev) }); m.lamp = d.st.lamp; return rigs[id] = { model: m, dmg: d }; }
-let which = CARS.some(q => q.id === save.car) ? save.car : 'e55', { model, dmg } = await rig(which); model.root.visible = true; audio.engine(which);
+let lent = null, which = has(save.car) ? save.car : has('e55') ? 'e55' : save.cars[save.cars.length - 1], { model, dmg } = await rig(which); model.root.visible = true; audio.engine(which);
 const spawn = () => { const c = createCar(...SPAWN); c.spec = SPECS[which]; c.manual = !!save.manual; return c; };
 let car = spawn(), mode = 'menu', dsc = save.dsc !== false, inside = !!save.inside, W = 1, H = 1, turned = false, dprMax = Math.min(devicePixelRatio || 1, LITE ? 1.5 : 2), prMax = dprMax, pr = prMax, lvl = 0, y = 0;
 
@@ -40,7 +43,9 @@ function resize() {
 }
 addEventListener('resize', resize); resize();
 const phone = createPhone(renderer, scene.environment, $('phone'));
-const life = createLife({ scene, world, bank, ground, dmg: new Proxy({}, { get: (_, k) => dmg[k], set: (_, k, v) => { dmg[k] = v; return true; } }), garage: { list: CARS, get cur() { return which; }, get model() { return model; }, pick }, audio, save, store, car: () => car, onRespawn: () => reset(), place, setMode(open) { release(); if (mode !== 'menu') mode = open ? 'sheet' : 'run'; document.body.classList.toggle('sheet', open); if (open) audio.siren(0); } });
+const life = createLife({ scene, world, bank, ground, dmg: new Proxy({}, { get: (_, k) => dmg[k], set: (_, k, v) => { dmg[k] = v; return true; } }), garage: { list: CARS, get cur() { return which; }, get model() { return model; }, pick, sorted: SHOW, has, async buy(id) { if (!await pick(id)) return false; save.cars.push(id); store(); return true; },
+  // В вызове оба едут на одной машине: свою оставляем, на заезд дают такую же
+  lend(id, then) { if (which === id) return false; const mine = lent || which; pick(id, true).then(ok => { if (ok) { lent = mine; then(); } else life.toast('Машина не загрузилась, попробуй ещё раз', false); }); return true; }, back() { if (lent) { const id = lent; lent = null; pick(id); } } }, audio, save, store, car: () => car, onRespawn: () => reset(), place, setMode(open) { release(); if (mode !== 'menu') mode = open ? 'sheet' : 'run'; document.body.classList.toggle('sheet', open); if (open) audio.siren(0); } });
 life.onfix = () => { model.lamp = dmg.st.lamp; $('fix').hidden = true; };
 const local = e => turned ? [e.clientY, innerWidth - e.clientX] : [e.clientX, e.clientY];
 
@@ -96,7 +101,7 @@ function radio() { audio.next(); }
 // Поставить машину на старт заезда
 function place(x, z, psi) { car = createCar(x, z, psi); car.spec = SPECS[which]; car.manual = !!save.manual; car.dsc = dsc; y = ground(x, z); world.resetCones(); tracks.cut(); model.glass.clear(); combo = 0; camT = null; }
 function reset() { if (life.chasing) return; if (life.duel.on) return life.duel.restart(); car = spawn(); car.dsc = dsc; life.applyTune(); world.resetCones(); tracks.cut(); model.glass.clear(); combo = 0; camT = null; }
-function go() { audio.start(); mode = 'run'; $('menu').hidden = true; $('hud').hidden = false; life.hud(); model.cockpit(inside); $('wip').hidden = !inside; model.glass.clear(); showWip(); camT = null; document.activeElement?.blur(); if (dare) { const d = dare; dare = null; $('dare').hidden = true; d.bad || life.duel.dare(d); } }
+function go() { audio.start(); mode = 'run'; $('menu').hidden = true; $('hud').hidden = false; life.hud(); model.cockpit(inside); $('wip').hidden = !inside; model.glass.clear(); showWip(); camT = null; document.activeElement?.blur(); if (novice && !dare && !save.life) life.toast('Девятка от деда. Накатай на бэху, потом на Мерса'); if (dare) { const d = dare; dare = null; $('dare').hidden = true; d.bad || life.duel.dare(d); } }
 // Пришли по ссылке с вызовом
 let dare = null; function called() { const d = life.duel.fromLink(); if (!d) return; if (mode !== 'menu') { if (d.bad) life.toast('Ссылка с вызовом битая', false); else if (life.busy || life.duel.on) life.toast(`${d.name} бросил вызов, он в мобиле`); else life.duel.dare(d); return; } dare = d; $('dare').hidden = false; $('dare').textContent = d.bad ? 'Ссылка с вызовом обрезалась. Попроси друга кинуть ещё раз.' : `${d.name} бросил тебе вызов. Жми «Погнали»`; }
 addEventListener('hashchange', called);
@@ -104,15 +109,15 @@ $('go').onclick = () => { if (tilt.possible && save.tilt && !tilt.on) tilt.start
 save.paints ||= { e55: save.paint || 0 };
 const paint = i => { save.paints[which] = i; store(); model.paint(model.paints[i][1]);[...$('sw').children].forEach((b, j) => b.setAttribute('aria-pressed', i === j)); };
 function showCar() {
-  $('cars').replaceChildren(...CARS.map(q => { const b = document.createElement('button'); b.textContent = q.n; b.setAttribute('aria-pressed', q.id === which); b.onclick = () => pick(q.id); return b; })); $('msg').textContent = CARS.find(q => q.id === which).txt;
+  $('cars').replaceChildren(...SHOW.map(q => { const b = document.createElement('button'), own = has(q.id); b.textContent = q.n; if (!own) { const p = document.createElement('small'); p.textContent = `${Math.round(q.price / 1000)} тыс`; b.append(p); b.disabled = true; } b.setAttribute('aria-pressed', q.id === which); b.onclick = () => pick(q.id); return b; })); $('msg').textContent = CARS.find(q => q.id === which).txt;
   $('sw').replaceChildren(...model.paints.map(([n, c], i) => { const b = document.createElement('button'); b.style.background = c; b.setAttribute('aria-label', n); b.onclick = () => paint(i); return b; })); paint(model.paints[save.paints[which]] ? save.paints[which] : 0);
 }
 let picking = false;
-async function pick(id) {
-  if (picking || id === which) return; picking = true; $('cars').classList.add('busy'); if (mode === 'menu') $('msg').textContent = 'Выгоняю из гаража…';
+async function pick(id, temp) {
+  if (picking || id === which) return id === which; picking = true; $('cars').classList.add('busy'); if (mode === 'menu') $('msg').textContent = 'Выгоняю из гаража…';
   try {
-    const fresh = !rigs[id], r = await rig(id); if (fresh) warm(renderer, scene, camera); model.root.visible = false; ({ model, dmg } = r); which = save.car = id; model.root.visible = true; car.spec = SPECS[id]; Object.assign(car, { gear: 1, drift: 0 }); tracks.cut(); camT = null;
-    audio.engine(id); life.applyTune(); model.cockpit(mode !== 'menu' && inside); $('fix').hidden = !dmg.any; showCar();
+    const fresh = !rigs[id], r = await rig(id); if (fresh) warm(renderer, scene, camera); model.root.visible = false; ({ model, dmg } = r); which = id; if (!temp) { save.car = id; store(); } model.root.visible = true; car.spec = SPECS[id]; Object.assign(car, { gear: 1, drift: 0 }); tracks.cut(); camT = null;
+    audio.engine(id); life.applyTune(); model.cockpit(mode !== 'menu' && inside); $('fix').hidden = !dmg.any; showCar(); return true;
   } catch (e) { $('msg').textContent = 'Машина не загрузилась, попробуй ещё раз.'; } finally { picking = false; $('cars').classList.remove('busy'); }
 }
 
@@ -166,7 +171,7 @@ function mirrors() {
   rear.position.set(car.x - s * 2.6, y + 1.15, car.z + c * 2.6); rear.rotation.set(-.05, Math.PI - car.psi, 0, 'YXZ'); renderer.setRenderTarget(model.mirrorT); renderer.render(rearW, rear); renderer.setRenderTarget(null);
 }
 // --- Очки ---
-let combo = 0, idle = 0, missT = 0, best = save.best || 0, shown = {}; life.onnew = () => { best = combo = 0; delete save.best; for (const r of Object.values(rigs)) { r.dmg.repair(); r.model.lamp = r.dmg.st.lamp; } reset(); }; const text = (id, t) => { if (shown[id] !== t) { shown[id] = t; $(id).textContent = t; } };
+let combo = 0, idle = 0, missT = 0, best = save.best || 0, shown = {}; life.onnew = () => { save.cars = ['v09']; lent = null; pick('v09'); best = combo = 0; delete save.best; for (const r of Object.values(rigs)) { r.dmg.repair(); r.model.lamp = r.dmg.st.lamp; } reset(); }; const text = (id, t) => { if (shown[id] !== t) { shown[id] = t; $(id).textContent = t; } };
 function score(dt) {
   const b = Math.abs(car.beta), spin = !car.dsc && Math.abs(car.r) > 1.4 && car.speed > 1.5, on = spin || b > .2 && b < 1.9 && car.u > 5; if (life.miss) { combo += 140 * life.miss; idle = 0; life.miss = 0; audio.whoosh(); missT = 1; } missT -= dt; if (on) { const c0 = combo; combo += (spin ? Math.max(4, car.speed) * Math.max(.6, b) : car.speed * b) * dt * 12; idle = 0; life.drift(combo - c0); } else idle += dt;
   if (idle > 1.1 && combo) { life.style(combo); if (combo > best) { best = save.best = Math.round(combo); store(); } combo = 0; }

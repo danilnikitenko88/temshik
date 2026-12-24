@@ -36,7 +36,7 @@ export function createCops({ scene, solids, nav, ground, bank, onHit, say }) {
     api.seen = seen; if (seen) { api.met = true; const s = Math.sin(me.psi), q = Math.cos(me.psi); last = { x: me.x, z: me.z, vx: me.u * s + me.v * q, vz: -me.u * q + me.v * s, t: 0 }; } else last.t += dt;
     // Цели: первый висит на хвосте, остальные режут путь
     tf += dt; if (tf > .13) { tf = 0; const on = list.filter(p => p.on), p = on[turn++ % on.length], i = list.indexOf(p); let x = last.x, z = last.z; if (seen) { const k = p.d < 26 ? 0 : i === 0 ? .4 : 1.2 + i * .8; x += (last.vx || 0) * k; z += (last.vz || 0) * k; } else if (last.t < 2.2) { x += (last.vx || 0) * 1.6; z += (last.vz || 0) * 1.6; } else { if (!p.roam || Math.hypot(p.roam[0] - p.c.x, p.roam[1] - p.c.z) < 12) { const r = 30 + last.t * 5; p.roam = [last.x + (last.vx || 0) * 3 + (Math.random() - .5) * 2 * r, last.z + (last.vz || 0) * 3 + (Math.random() - .5) * 2 * r]; } [x, z] = p.roam; } if (seen) p.roam = null; p.goal = { x: clamp(x, -E, E), z: clamp(z, -E, E) }; p.F = nav.field(p.goal.x, p.goal.z, 60); }
-    const top = (21.5 + api.level * 1.3) * clamp(1 - (api.time - 90) / 160, .7, 1), ms = Math.sin(me.psi), mq = Math.cos(me.psi); let ram = null;
+    const top = (21.5 + api.level * 1.3) * (me.spec?.pace || 1) * clamp(1 - (api.time - 90) / 160, .7, 1), ms = Math.sin(me.psi), mq = Math.cos(me.psi); let ram = null;
     for (const p of list) if (p.on) { p.pit -= dt; if (p.see && p.d < 13 && me.speed > 7 && p.pit < 0 && !(p.daze > 0) && (!ram || p.d < ram.d)) ram = p; }
     for (const p of list) {
       if (!p.on) continue; const c = p.c; c.bank = plow(c); let aim = p.see ? me : p.goal, sp = seen ? top : top * .75;
