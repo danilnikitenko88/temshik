@@ -6,6 +6,8 @@ import { createCops } from './cops.js';
 import { createTraffic } from './traffic.js';
 import { createRuns, KIND, NAME } from './runs.js';
 import { createMap } from './map.js';
+import { createDuel, TRACKS } from './duel.js';
+import { clockText } from './duelcode.js';
 const $ = id => document.getElementById(id), clamp = (x, a, b) => Math.max(a, Math.min(b, x)), rub = n => (n < 0 ? '−' : '') + Math.abs(Math.round(n)).toString().replace(/\B(?=(\d{3})+$)/g, ' ') + ' ₽', pct = x => Math.round(x * 100) + '%';
 const DAY = 75;   // секунд в игровом дне
 export const TUNE = [
@@ -22,7 +24,7 @@ export function odds(o, s, ctx = {}) {
 export function roll(o, s, ctx, rnd = Math.random) { const p = odds(o, s, ctx), x = rnd(); return x < p.cops ? 'cops' : x < p.cops + p.ok ? 'win' : 'lose'; }
 export const amount = (e, rnd = Math.random) => Array.isArray(e.m) ? Math.round((e.m[0] + (e.m[1] - e.m[0]) * rnd()) / 500) * 500 : e.m || 0;
 
-export function createLife({ scene, world, bank, ground, dmg, audio, save, store, car, garage, setMode, onRespawn }) {
+export function createLife({ scene, world, bank, ground, dmg, audio, save, store, car, garage, setMode, onRespawn, place }) {
   const nav = createNav(world.solids, bank); let S = Object.assign(FRESH(), save.life || {}), job = null, chase = null, tab = 'temki', open = false, F = null, tf = 0, hintT = 0, shopLock = '', confirm = 0, way = 0, filled = false, live = 0;
   const poorFor = n => (n || 0) > 0 && n > S.m; // бесплатное доступно и в минусе
   const keep = () => { save.life = S; store(); }, any = a => a[Math.random() * a.length | 0];
@@ -98,17 +100,19 @@ export function createLife({ scene, world, bank, ground, dmg, audio, save, store
   const atTuning = () => { const c = car(), p = spots.tuning; return Math.hypot(c.x - p.x, c.z - p.z) < 14; };
   const fixPrice = () => Math.round(dmg.st.total * 38000 * (atTuning() ? 1 : 1.5) / 100) * 100;
   function applyTune() { const c = car(); c.tune = S.tune.chip ? 1.18 : 1; c.grip = S.tune.shiny ? 1.12 : 1; dmg.armor = S.tune.kuzov ? .58 : 1; }
+  const duel = createDuel({ scene, nav, ground, save, store, car, place, audio, traffic, which: () => garage.cur, names: garage.list, ui: { el, btn, card, close, toast, unaim }, fair(v) { dmg.fair = v; if (!v) applyTune(); }, reward() { S.m += 5000; S.r = clamp(S.r + 5, -100, 100); keep(); } });
 
   // --- Мобила ---
   const sv = d => `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`, ICON = { temki: sv('<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>'), dela: sv('<path d="M4 19V10M10 19V5M16 19v-7M21 19H3"/>'), inbox: sv('<path d="M6 3h3l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v3a3 3 0 0 1-3 3A15 15 0 0 1 3 6a3 3 0 0 1 3-3z"/>'), garazh: sv('<path d="M3 16v-4l2-5h14l2 5v4zM3 12h18M6 16v3M18 16v3"/>'), ya: sv('<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>') };
   const TABS = [['temki', 'Темки'], ['dela', 'Вложения'], ['inbox', 'Звонки'], ['garazh', 'Гараж'], ['ya', 'Я']];
   function phone() {
-    if (chase) return toast('Не до мобилы, тебя гонят!', false); refill(); const p = $('phone'), old = p.querySelector('.list')?.scrollTop || 0, same = p.dataset.tab === tab && !p.hidden; p.dataset.tab = tab; p.replaceChildren(); $('card').hidden = true; $('sheet').hidden = false; p.hidden = false; open = true; setMode(true);
+    if (chase) return toast('Не до мобилы, тебя гонят!', false); if (duel.on) return duel.pause(); refill(); const p = $('phone'), old = p.querySelector('.list')?.scrollTop || 0, same = p.dataset.tab === tab && !p.hidden; p.dataset.tab = tab; p.replaceChildren(); $('card').hidden = true; $('sheet').hidden = false; p.hidden = false; open = true; setMode(true);
     const sb = el('div', 'sb'), now = new Date(); sb.append(el('b', '', `${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`), el('span', '', 'ТемаТел  5G'), el('i', 'bat')); p.append(sb); const head = el('div', 'head'); head.append(el('b', 'cash', rub(S.m)), el('span', 'kto', kto(S))); const x = el('button', 'x', 'Закрыть'); x.onclick = close; head.append(x); const tabs = el('div', 'tabs'); for (const [id, n] of TABS) { const b = el('button', ''), ic = el('i', 'ic ' + id); ic.innerHTML = ICON[id]; if (id === 'inbox' && S.inbox.length) ic.append(el('u', '', String(S.inbox.length))); b.append(ic, el('span', '', n)); b.setAttribute('aria-pressed', id === tab); b.onclick = () => { tab = id; confirm = 0; phone(); }; tabs.append(b); }
     const L = el('div', 'list scroll'); p.append(head, tabs, L);
     const row = (title, side, text, foot, action) => { const r = el('div', 'row'), t = el('div', 'txt'), h = el('div', 'rh'); h.append(el('b', '', title), el('em', '', side || '')); t.append(h, el('p', '', text)); if (foot) t.append(el('small', '', foot)); r.append(t); if (action) r.append(action); L.append(r); return r; };
     const act = (t, fn, off, cls = '') => { const b = el('button', 'act ' + cls, t); b.onclick = fn; b.disabled = !!off; return b; };
     if (tab === 'temki') {
+      if (!job) { row('Вызов другу', 'гонка', 'Проехал трассу, кинул ссылку, друг гонится за твоим призраком.', '', act('Выбрать', duel.menu)); for (const { r, won } of duel.list) row(`${r.name} бросил вызов`, won ? 'обогнал' : 'ждёт', `«${TRACKS[r.track].n}» за ${clockText(r.cs)}`, '', act(won ? 'Ещё раз' : 'Принять', () => duel.dare(r))); }
       if (job?.t) row(job.t.n, 'сейчас', job.leg ? job.t.at && `Везёшь: ${spots[job.t.b].n}` : `Забрать: ${spots[job.t.a].n}`, 'Бросишь, потеряешь уважение и вложенное', act('Слиться', drop, 0, 'dark'));
       else for (const id of S.offers) { const t = TEMKI.find(q => q.id === id), risk = Math.max(...t.opts.map(o => odds(o, S, {}).cops)), top = Math.max(...t.opts.map(o => Array.isArray(o.win[0].m) ? o.win[0].m[1] : o.win[0].m || 0)); row(t.n, `${NAME[t.run]}, ${t.kind}`, `${t.who}: «${t.txt}»`, [`${nav.free(spots[t.a].x, spots[t.a].z) ? Math.round(Math.hypot(spots[t.a].x - car().x, spots[t.a].z - car().z) / 10) * 10 : 0} м до товара`, t.cost ? `Вложить ${rub(t.cost)}` : 'Без вложений', `до ${rub(top)}`, risk ? `мусора до ${pct(risk)}` : 'мусорам неинтересно'].join(' · '), act('Беру', () => take(t), poorFor(t.cost))); }
       if (!job) L.append(act('Показать другие темки', () => { S.last = [...S.offers.slice(0, 3), ...S.last].slice(0, 12); refill(true); phone(); }, 0, 'wide'));
@@ -139,11 +143,16 @@ export function createLife({ scene, world, bank, ground, dmg, audio, save, store
   // --- HUD ---
   let shown = {}; const put = (id, t) => { if (shown[id] !== t) { shown[id] = t; $(id).textContent = t; } };
   function hud() {
+    if (duel.on) { const c = car(), t = duel.text(), g = duel.gate; $('job').hidden = false; $('jobb').hidden = $('chase').hidden = true; $('jobr').hidden = false; put('jobn', t.n); put('jobd', `${Math.round(Math.hypot(g.x - c.x, g.z - c.z) / 10) * 10} м`); put('jobt', t.t); put('jobr', t.gap); $('jobt').classList.toggle('late', !!t.late); $('joba').style.transform = `rotate(${way - c.psi}rad)`; return; }
     put('cash', rub(S.m)); put('mob', S.inbox.length ? `Мобила ${S.inbox.length}` : 'Мобила'); $('mob').classList.toggle('ring', S.inbox.length > 0); const c = car(), J = $('job'), R = job?.run, t = job && (R?.point || (job.go ? spots[job.go] : spots[job.leg ? job.t.b : job.t.a]));
     J.hidden = !t || !!chase; if (t && !chase) { const d = F ? nav.dist(F, c.x, c.z) : 0, near = Math.hypot(c.x - t.x, c.z - t.z) < 6.5; put('jobn', near && !(job.leg === 0 && job.t) && !R?.point ? 'Остановись в круге' : t.n); $('jobr').hidden = !R; if (R) { put('jobr', R.text); $('jobb').firstChild.style.transform = `scaleX(${clamp(R.bar, 0, 1)})`; $('jobb').classList.toggle('bad', !!R.bad); } $('jobb').hidden = !R; put('jobd', near ? '' : `${Math.max(10, Math.round(d / 10) * 10)} м`); put('jobt', job.leg ? job.left >= 0 ? `${Math.ceil(job.left)} сек` : 'опаздываешь' : ''); $('jobt').classList.toggle('late', !!job.leg && job.left < 8); $('joba').style.transform = `rotate(${way - c.psi}rad)`; }
     $('chase').hidden = !chase || !cops.on; if (cops.on) put('stars', '★'.repeat(cops.level) + '☆'.repeat(4 - cops.level)); if (chase && cops.on) { const bad = cops.caught > .02; put('chn', bad ? 'Держат! Дави газ' : cops.seen ? 'Мусора видят тебя' : cops.met ? 'Потеряли, не светись' : 'Мусора близко'); $('chb').style.transform = `scaleX(${bad ? cops.caught : cops.hidden})`; $('chase').classList.toggle('bad', bad); }
   }
   function update(dt, now) {
+    if (duel.on) {
+      const c = car(); if (toastT > 0 && (toastT -= dt * 3) <= 0) $('toast').style.opacity = 0; if (sayT > 0) { sayT = 0; $('say').style.opacity = 0; } api.miss = 0; duel.update(dt, c); if (!duel.on) return; const g = duel.gate; if (F !== duel.F) { F = duel.F; mark.position.set(g.x, 0, g.z); mark.visible = false; tf = 9; }
+      tf += dt; if (tf > .3) { tf = 0; route(c); } if ((hintT += dt) > .1) { hintT = 0; hud(); } map(c, { path: route0, target: g, rival: duel.ghost, cops: [] }); return;
+    }
     const c = car(); S.t += dt; if (S.t > DAY && !chase) { S.t = 0; day(); } if (toastT > 0 && (toastT -= dt) <= 0) $('toast').style.opacity = 0;
     if (sayT > 0 && (sayT -= dt) <= 0) $('say').style.opacity = 0; if (!filled) { filled = true; traffic.fill(c); } traffic.update(dt, c, [...cops.all, ...runs.cars]); api.miss = traffic.miss;
     if (chase && cops.on) { cops.update(dt, c); audio.siren(clamp(1.1 - cops.near / 100, .08, 1)); if (cops.hidden >= 1) escaped(); else if (cops.caught >= 1) busted(); }
@@ -160,6 +169,6 @@ export function createLife({ scene, world, bank, ground, dmg, audio, save, store
   addEventListener('pointerup', () => { const d = drag; setTimeout(() => { if (drag === d) drag = null; }, 0); }); addEventListener('pointercancel', () => { drag = null; });
   $('sheet').addEventListener('click', e => { if (drag?.moved) { e.stopPropagation(); e.preventDefault(); } }, true); $('sheet').addEventListener('wheel', e => { const s = e.target.closest('.scroll'); if (s) s.scrollTop += e.deltaY; }, { passive: true });
   $('mob').onclick = () => open ? close() : phone();
-  const api = { traffic, runs, toast, miss: 0, drift: n => runs.drift(n), style(n) { if (n < 300) return; const m = Math.round(n / 10) * 5; S.m += m; if (n > 1500) S.r = clamp(S.r + 1, -100, 100); toast(`Зеваки скинулись: +${rub(m)}`, true); keep(); }, update, phone, close, hud, spots, nav, cops, applyTune, onfix() { }, garage() { tab = 'garazh'; phone(); }, toggle() { if (!open) phone(); else if (!$('phone').hidden) close(); }, get open() { return open; }, get chasing() { return !!chase; }, get busy() { return !!job || !!chase; }, get S() { return S; }, get job() { return job; }, take, hunt, day, answer, TEMKI };
+  const api = { traffic, runs, toast, miss: 0, duel, drift: n => { runs.drift(n); duel.drift(n); }, style(n) { if (n < 300 || duel.on) return; const m = Math.round(n / 10) * 5; S.m += m; if (n > 1500) S.r = clamp(S.r + 1, -100, 100); toast(`Зеваки скинулись: +${rub(m)}`, true); keep(); }, update, phone, close, hud, spots, nav, cops, applyTune, onfix() { }, garage() { tab = 'garazh'; phone(); }, toggle() { if (!open) phone(); else if (!$('phone').hidden) close(); }, get open() { return open; }, get chasing() { return !!chase; }, get busy() { return !!job || !!chase; }, get S() { return S; }, get job() { return job; }, take, hunt, day, answer, TEMKI };
   refill(); applyTune(); return api;
 }

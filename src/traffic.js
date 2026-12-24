@@ -21,11 +21,13 @@ export function createTraffic({ scene, nav, ground, solids, onHit, onHonk }) {
   }
   const api = {
     cars, pats, miss: 0,
+    // На вызове улицы пустые: у обоих одинаковые условия
+    empty(v, me) { api.off = v; api.hidePatrols(); for (const c of cars) { c.on = false; fl[c.kind].set(c.i, null); } for (const k in fl) fl[k].flush(); if (!v) api.fill(me); },
     fill(me) { cars.forEach(c => place(c, me, true)); },
     patrols(n, pts) { pats.forEach((p, i) => { p.dead = 0; p.on = false; if (i < n) for (let t = 0; t < 6 && !p.on; t++) place(p, api.me || { x: 0, z: 0 }, true, pts[(i + 1) * pts.length / (n + 1) | 0]); p.pol.root.visible = p.on; }); },
     hidePatrols() { pats.forEach(p => { p.on = false; p.pol.root.visible = false; }); },
     update(dt, me, others) {
-      api.me = me; api.miss = 0; const all = [me, ...others, ...cars, ...pats];
+      api.me = me; api.miss = 0; if (api.off) return; const all = [me, ...others, ...cars, ...pats];
       for (const c of cars) {
         if (!c.on || Math.hypot(c.x - me.x, c.z - me.z) > 215) { c.dead = 0; place(c, me); } if (!c.on) { fl[c.kind].set(c.i, null); continue; } move(c, dt, all, me);
         const h = shove(me, c); if (h > .4) { if (h > 1.5) { c.ko = 5; c.dead = 1; } onHit(h, c); c.near = 9; } for (const o of others) if (shove(o, c) > 1.5) { c.ko = 5; c.dead = 1; }

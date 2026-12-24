@@ -98,7 +98,7 @@ export function createDamage({ scene, model, ground, sound }) {
 
   function update(dt, c) {
     // Морда разбита: мотор тянет хуже, машину уводит
-    c.health = (1 - .45 * step(5, 26, st.front)) * c.tune; c.pull = st.pull; api.steam = step(9, 20, st.front);
+    c.health = api.fair ? 1 : (1 - .45 * step(5, 26, st.front)) * c.tune; c.pull = api.fair ? 0 : st.pull; api.steam = step(9, 20, st.front);
     const shake = Math.min(1, c.speed / 22), t = performance.now() / 1000, rat = Math.sin(t * 31) * Math.sin(t * 47);
     if (st.popH || parts.hood.g.rotation.x) parts.hood.g.rotation.x = st.popH + (st.popH ? shake * (.035 + .02 * rat) : 0);
     if (st.popT || parts.trunk.g.rotation.x) { const a = st.popT * (1 - .35 * shake) + (st.popT ? shake * .05 * rat : 0); parts.trunk.g.rotation.x = -a; }
