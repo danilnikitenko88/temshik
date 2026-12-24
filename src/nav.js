@@ -9,8 +9,8 @@ export function createNav(solids, bank) {
   const free = (x, z) => { let k = id(x, z); if (k >= 0 && !wall[k]) return k; for (let r = 1; r < 7; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { const q = id(x + i * S, z + j * S); if (q >= 0 && !wall[q]) return q; } return -1; };
   const D = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]], Q = new Int32Array(N * N);
   for (let i = 0; i < N; i++) wall[i] = wall[(N - 1) * N + i] = wall[i * N] = wall[i * N + N - 1] = 1; // край закрыт, дальше границы можно не проверять
-  function field(x, z, max = 9999) {
-    const d = new Int16Array(N * N).fill(-1), s = free(x, z); if (s < 0) return d; let a = 0, b = 0; Q[b++] = s; d[s] = 0;
+  function field(x, z, max = 9999, seeds) {
+    const d = new Int16Array(N * N).fill(-1), s = free(x, z); if (s < 0 && !seeds) return d; let a = 0, b = 0; if (seeds) { for (const [p, q] of seeds) { const k = id(p, q); if (k >= 0 && !wall[k] && d[k]) { d[k] = 0; Q[b++] = k; } } } else { Q[b++] = s; d[s] = 0; }
     while (a < b) {
       const k = Q[a++], v = d[k] + 1; if (v > max) break; const r = !wall[k + 1], l = !wall[k - 1], u = !wall[k + N], o = !wall[k - N];
       if (r && d[k + 1] < 0) { d[k + 1] = v; Q[b++] = k + 1; } if (l && d[k - 1] < 0) { d[k - 1] = v; Q[b++] = k - 1; } if (u && d[k + N] < 0) { d[k + N] = v; Q[b++] = k + N; } if (o && d[k - N] < 0) { d[k - N] = v; Q[b++] = k - N; }

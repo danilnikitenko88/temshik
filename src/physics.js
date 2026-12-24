@@ -8,7 +8,7 @@ export const CAR = {
   gears: [0, 9.54, 5.80, 3.74, 2.65, 2.20], reverse: 8.40,
   idle: 650, redline: 6500, torque: 700, brake: 18700, power: 1, vmax: 69.4,
   peak: [700, 2650, 4500, 0.70, 0.217], assistK: 2950 / 2150,
-  steerRate: 4.2, pedal: 9, shiftT: 1, donut: [2.35, 3.0, 0.9, 1], roll: [0.0088, 95, 10], dive: [0.0062, 110, 11],   // характер: резкость руля, газа, коробки, пятак, крены
+  steerRate: 4.2, pedal: 9, shiftT: 1, donut: [2.35, 3.0, 0.9, 1], whirl: 2.6, roll: [0.0088, 95, 10], dive: [0.0062, 110, 11],   // характер: резкость руля, газа, коробки, пятак, крены
   halfW: 0.91, hull: [1.25, -1.59, 0.54, -0.17, -0.88],   // нос 2.16, корма 2.50 от центра
 };
 // 750iL E38: V12 5.4, 326 л.с., 490 Нм на 3900, автомат 5HP30 с главной парой 2.81, длинная база 3.07.
@@ -17,7 +17,7 @@ export const E38 = {
   gears: [0, 9.98, 6.29, 4.33, 2.81, 2.22], reverse: 10.3, idle: 600, redline: 6200, torque: 490, brake: 20600,
   peak: [600, 3900, 4100, 0.76, 0.12], assistK: 3650 / 2150, power: 1.08,
   // По роликам на снегу: вращается лениво и широко, сильно кренится, газ и коробка мягкие
-  muF: 0.94, peakLat: 0.175, steerRate: 3.1, pedal: 5.5, shiftT: 1.9, donut: [1.7, 4.2, 1.35, 3], roll: [0.0140, 46, 6.2], dive: [0.0098, 52, 6.6],
+  muF: 0.94, peakLat: 0.175, steerRate: 3.1, pedal: 5.5, shiftT: 1.9, donut: [1.7, 4.2, 1.35, 3], whirl: 2.0, roll: [0.0140, 46, 6.2], dive: [0.0098, 52, 6.6],
   hull: [1.50, -1.80, 0.68, -0.14, -0.97],
 };
 export const SPECS = { e55: CAR, e38: E38 };
@@ -28,7 +28,7 @@ const ease = (x, y, k, dt) => x + (y - x) * (1 - Math.exp(-k * dt));
 const grip = s => s < 1 ? s * (1.5 - 0.5 * s * s) : 1 - 0.16 * step(1, 5, s);
 
 // С какой скорости (м/с) автомат в заносе готов уйти на следующую передачу
-const SLIDE = [0, 0, 5.5, 15, 24, 33];
+const SLIDE = [0, 0, 5.5, 13.5, 24, 33];
 // Ручное переключение. Вниз не пустит, если мотор перекрутит
 export function shiftCar(c, d) {
   const C = c.spec, g = c.gear + d; if (c.reversing || g < 1 || g > 5) return false;
@@ -40,7 +40,7 @@ export function createCar(x = 0, z = 0, psi = 0) {
     x, z, psi, u: 0, v: 0, r: 0, delta: 0, steer: 0, gas: 0, brake: 0, hand: 0,
     wr: 0, wf: 0, gear: 1, shift: 0, rpm: 650, ax: 0, ay: 0, beta: 0, speed: 0,
     slipR: 0, slipF: 0, roll: 0, pitch: 0, rollV: 0, pitchV: 0, hit: 0, reversing: false,
-    spinF: 0, spinR: 0, health: 1, tune: 1, spec: CAR, grip: 1, pull: 0, impact: null, assist: 1, drift: 0, bank: 0, dsc: true, dscWork: 0, foot: 0, lim: 0, held: 9, manual: false,
+    spinF: 0, spinR: 0, health: 1, tune: 1, spec: CAR, grip: 1, pull: 0, impact: null, assist: 1, drift: 0, bank: 0, dsc: true, dscWork: 0, foot: 0, lim: 0, held: 9, manual: false, burn: 0, loose: 0, whirl: 0, dir: 1,
   };
 }
 
@@ -67,14 +67,14 @@ function substep(c, inp, dt) {
   c.gas = ease(c.gas, gasIn, gasIn > c.gas ? C.pedal : 16, dt);
   c.brake = ease(c.brake, brakeIn, 14, dt);
   c.hand = ease(c.hand, inp.hand, 22, dt);
-  c.steer = ease(c.steer, clamp(inp.steer, -1, 1), inp.digital ? 6.5 : 15, dt);
+  const steer0 = c.steer; c.steer = ease(c.steer, clamp(inp.steer, -1, 1), inp.digital ? 6.5 : 15, dt);
 
   // Чего хочет водитель. into: руль в сторону вращения (+) или против, ловит (-).
   const angle = Math.abs(c.beta), into = -c.steer * Math.sign(c.beta) * step(0.08, 0.2, angle);
   // DSC вкл: срыв только ручником, электроника держит угол. DSC выкл: срывает сам газ,
   // остаётся лишь самовозврат руля, и тот отпускает, если крутить внутрь с газом.
   const provoke = Math.max(step(0.25, 0.6, Math.abs(c.steer)) * step(0.3, 0.75, c.gas), c.hand);
-  const care = c.dsc ? 1 : 0.7 * (1 - step(0.55, 0.9, into) * step(0.35, 0.8, c.gas));
+  const care = c.dsc ? 1 : (1 - c.whirl) * (1 - 0.55 * Math.min(1, c.loose)) * 0.7 * (1 - step(0.55, 0.9, into) * step(0.35, 0.8, c.gas));
   if (c.dsc) {
     if (c.hand > 0.3 && c.u > 3) c.drift = 1;
     else if (angle < 0.13 || c.u < 1) c.drift = Math.max(0, c.drift - 2.2 * dt);
@@ -86,6 +86,15 @@ function substep(c, inp, dt) {
   const lock = 0.085 + 0.54 / (1 + 0.0085 * spd * spd);
   const travel = Math.atan2(c.v + C.a * c.r, Math.max(1, Math.abs(c.u)));
   const sliding = step(0.06, 0.24, Math.abs(c.beta));
+  // Волчок. Держишь руль вбок с газом или раскачал машину рулём: корма обгоняет морду, и машину крутит, пока не отпустишь газ или не поймаешь рулём
+  const free1 = !c.dsc && !c.reversing, floor = step(0.55, 0.85, c.gas);
+  c.loose = free1 ? clamp(c.loose + Math.abs(c.steer - steer0) * floor * step(8, 13, spd) * 0.30 - 0.28 * dt, 0, 1.3) : 0;
+  if (c.whirl < 0.05 && Math.abs(c.r) > 0.3) c.dir = Math.sign(c.r);
+  const held1 = c.steer * c.dir, wound = Math.max(step(0.75, 0.95, held1), step(0.75, 1.0, c.loose) * step(-0.75, -0.35, held1));
+  const whirl = free1 && c.brake < 0.3 ? wound * floor * step(5, 9, spd) * Math.max(step(0.45, 0.75, angle), c.whirl > 0.3 ? 1 : 0) : 0;
+  c.whirl = whirl > c.whirl ? ease(c.whirl, whirl, 7, dt) : ease(c.whirl, whirl, held1 < -0.3 ? 6 : 2.5, dt);
+  // Колёса сорвались и шлифуют: сцепятся снова, только когда сбросишь газ или надолго выровняешься
+  const slip1 = free1 ? floor * Math.max(sliding * c.drift, c.whirl) : 0; c.burn = slip1 > c.burn ? ease(c.burn, slip1, 9, dt) : Math.max(0, c.burn - (c.gas < 0.35 ? 4 : 0.45) * dt);
   // DSC off и газ нажат: руль сам не выравнивает машину до конца, занос держится, пока держишь газ
   const keep = c.dsc ? 0 : c.drift * sliding * step(0.3, 0.7, c.gas);
   const help = fwd * (0.18 + 0.72 * sliding) * (0.25 + 0.75 * care) * (1 - 0.30 * keep);
@@ -105,15 +114,15 @@ function substep(c, inp, dt) {
     const up = 2300 + 3750 * Math.pow(f, 1.2), down = 1200 + 2800 * Math.pow(f, 1.5), go = (d, t) => { c.gear += d; c.shift = t * C.shiftT; c.lim = c.held = 0; };
     if (drift) {
       // В заносе колёса крутятся быстрее машины. Упёрся в отсечку: следующая, и держим её, а не скачем туда-обратно
-      if (c.gear < 5 && c.brake < 0.1 && c.lim > 0.10 && spd > SLIDE[c.gear + 1]) go(1, 0.10);
-      else if (c.gear > 1 && c.hand < 0.1 && c.held > 1 && (wheelRpm < 1500 * RL && road * G[c.gear] < 1900 * RL || spd < SLIDE[c.gear] * 0.55)) go(-1, 0.10);
+      if (c.gear < 5 && c.brake < 0.1 && c.lim > 0.10 && spd > SLIDE[c.gear + 1] && (c.whirl < 0.3 || c.held > 2)) go(1, 0.10);
+      else if (c.gear > 1 && c.hand < 0.1 && c.held > 1 && c.whirl < 0.3 && (wheelRpm < 1500 * RL && road * G[c.gear] < 1900 * RL || spd < SLIDE[c.gear] * 0.55)) go(-1, 0.10);
     } else if (c.gear < 5 && c.brake < 0.1 && wheelRpm > up * RL && road * G[c.gear] > up * 0.76 * RL) go(1, 0.16);
     else if (c.gear > 1 && c.hand < 0.1 && c.held > 0.5 && road * G[c.gear - 1] < down * RL) go(-1, 0.12);
   }
   c.foot = ease(c.foot, c.gas, c.gas > c.foot ? 7 : 0.8, dt); c.lim = c.gas > 0.4 && wheelRpm > 5900 * RL ? c.lim + dt : 0;
   // На ручнике колёса отцеплены, и мотор крутится от газа вхолостую
-  const free = c.hand > 0.3 && c.shift === 0, revs = free ? C.idle + c.gas * (C.redline * 0.82 - C.idle) : Math.max(C.idle + c.gas * 1500 * (1 - step(0, 5, spd)), wheelRpm);
-  c.rpm = ease(c.rpm, clamp(revs, C.idle, C.redline + 100), free ? 7 : 18, dt);
+  const free = c.hand > 0.3 && c.shift === 0, revs = free ? C.idle + c.gas * (C.redline * 0.82 - C.idle) : Math.max(c.burn * c.gas * C.redline * 0.66, C.idle + c.gas * 1500 * (1 - step(0, 5, spd)), wheelRpm);
+  c.rpm = ease(c.rpm, clamp(revs, C.idle, C.redline + 100), free ? 7 : c.burn > 0.2 && revs < c.rpm ? 6 : 18, dt);
 
   // Нагрузка на оси
   const fzT = C.mass * 9.81, tr = C.mass * C.h * c.ax / L;
@@ -129,7 +138,8 @@ function substep(c, inp, dt) {
   const sxF = (c.wf * C.R - lf) / nf, syF = Math.atan(tf / nf);
   const sxR = (c.wr * C.R - c.u) / nr, syR = Math.atan(vr / nr);
   const [fxF, fyF] = tyre(C, fzF, C.muF * c.grip, sxF, syF);
-  const [fxR, fyR] = tyre(C, fzR, C.muR * c.grip, sxR, syR);
+  // Лишняя пробуксовка греет резину, но толкает не слабее: на ходу сила считается по разумному скольжению
+  const [fxR, fyR] = tyre(C, fzR, C.muR * c.grip * (1 - 0.22 * Math.min(1, c.loose)), Math.min(sxR, (24 - 13 * step(8, 14, spd)) / nr), syR);
   c.slipF = Math.hypot(sxF / C.peakLong, syF / C.peakLat);
   c.slipR = Math.hypot(sxR / C.peakLong, syR / C.peakLat);
 
@@ -142,8 +152,8 @@ function substep(c, inp, dt) {
   // В заносе полпедали хватает, чтобы колёса шлифовали: иначе занос гаснет, хотя газ нажат
   const push = c.reversing ? c.gas : c.gas + (1 - c.gas) * 0.55 * sliding * c.drift * step(0.2, 0.5, c.gas) + 0.45 * keep;
   // Тяги хватает, чтобы держать пробуксовку на любой передаче, но не раскручивать колёса без конца
-  const fast = Math.abs(c.wr) * C.R - Math.abs(c.u), need = 1.22 * fzR * C.muR * c.grip * C.R / (C.torque * C.power * 0.88 * Math.abs(ratio));
-  const hold = 1 + clamp(need - 1, 0, 1) * sliding * c.drift * step(0.3, 0.6, c.gas) * (1 - step(6, 13, fast)) * (c.reversing ? 0 : 1);
+  const spun = Math.abs(c.wr * ratio) * 9.55 / C.redline, need = 1.22 * fzR * C.muR * c.grip * C.R / (C.torque * C.power * 0.88 * Math.abs(ratio));
+  const hold = 1 + clamp(need - 1, 0, 1.6) * Math.max(c.burn, sliding * c.drift * step(0.3, 0.6, c.gas) * 0.8) * (1 - step(0.80, 0.97, spun / Math.max(0.5, c.gas))) * (c.reversing ? 0 : 1);
   const drive = hold * tc * c.health * engineTorque(C, c.rpm) * (1 - step(C.vmax - 2, C.vmax, c.u)) * push * ratio * 0.88 * clutch * (c.reversing ? step(-11, -7, c.u) : 1);
   const drag = -c.wr * (3 + 0.22 * ratio * ratio * (1 - c.gas) * clutch);
   const kF = 1.5 * fzF * C.muF * c.grip / C.peakLong * C.R * C.R / nf;
@@ -160,6 +170,8 @@ function substep(c, inp, dt) {
   // Сумма сил
   let X = fxF * cs - fyF * sn + fxR, Y = fyF * cs + fxF * sn + fyR;
   let M = C.a * (fyF * cs + fxF * sn) - C.b * fyR;
+  // В волчке шины скользят юзом: тормозят слабее и не мешают крутиться
+  if (c.whirl > 0) { X *= 1 - 0.30 * c.whirl; Y *= 1 - 0.30 * c.whirl; if (M * c.dir < 0) M *= 1 - 0.85 * c.whirl; M += K * c.whirl * 9000 * clamp(C.whirl * c.dir - c.r, -1.2, 1.2); }
   X -= 0.42 * c.u * Math.abs(c.u) + 11 * c.u; Y -= 0.9 * c.v * Math.abs(c.v);
   M -= K * c.r * (350 + 1100 * sliding * care);
   // Пятак: руль вывернут, газ в пол, скорость мала. Держу ровное вращение вокруг морды.

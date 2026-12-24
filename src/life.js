@@ -6,6 +6,7 @@ import { createCops } from './cops.js';
 import { createTraffic } from './traffic.js';
 import { createRuns, KIND, NAME } from './runs.js';
 import { createMap } from './map.js';
+import { createGuide, length, resample, turn } from './guide.js';
 import { createDuel, TRACKS } from './duel.js';
 import { clockText } from './duelcode.js';
 const $ = id => document.getElementById(id), clamp = (x, a, b) => Math.max(a, Math.min(b, x)), rub = n => (n < 0 ? '−' : '') + Math.abs(Math.round(n)).toString().replace(/\B(?=(\d{3})+$)/g, ' ') + ' ₽', pct = x => Math.round(x * 100) + '%';
@@ -25,7 +26,7 @@ export function roll(o, s, ctx, rnd = Math.random) { const p = odds(o, s, ctx), 
 export const amount = (e, rnd = Math.random) => Array.isArray(e.m) ? Math.round((e.m[0] + (e.m[1] - e.m[0]) * rnd()) / 500) * 500 : e.m || 0;
 
 export function createLife({ scene, world, bank, ground, dmg, audio, save, store, car, garage, setMode, onRespawn, place }) {
-  const nav = createNav(world.solids, bank); let S = Object.assign(FRESH(), save.life || {}), job = null, chase = null, tab = 'temki', open = false, F = null, tf = 0, hintT = 0, shopLock = '', confirm = 0, way = 0, filled = false, live = 0;
+  const nav = createNav(world.solids, bank), guide = createGuide(nav); let road = 0, bend = null; let S = Object.assign(FRESH(), save.life || {}), job = null, chase = null, tab = 'temki', open = false, F = null, tf = 0, hintT = 0, shopLock = '', confirm = 0, way = 0, filled = false, live = 0;
   const poorFor = n => (n || 0) > 0 && n > S.m; // бесплатное доступно и в минусе
   const keep = () => { save.life = S; store(); }, any = a => a[Math.random() * a.length | 0];
   const spots = {}; for (const k in PLACES) { const [n, x, z] = PLACES[k], q = nav.near(x, z, 3.2) || bank(x, z) > .1 ? nav.free(x, z) : [x, z]; spots[k] = { n, x: q[0], z: q[1] }; }
@@ -40,11 +41,12 @@ export function createLife({ scene, world, bank, ground, dmg, audio, save, store
   const mark = new T.Group(), beamM = new T.MeshBasicMaterial({ map: new T.CanvasTexture(gc), color: '#ff7a2a', opacity: .38, transparent: true, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending, fog: false }), ringM = new T.MeshBasicMaterial({ color: '#ff7a2a', transparent: true, opacity: .85, depthWrite: false });
   mark.add(new T.Mesh(new T.CylinderGeometry(6, 6, 9, 40, 1, true).translate(0, 4.5, 0), beamM), new T.Mesh(new T.CylinderGeometry(.5, .5, 60, 10, 1, true).translate(0, 30, 0), beamM), new T.Mesh(new T.RingGeometry(5.6, 6, 48).rotateX(-Math.PI / 2).translate(0, .2, 0), ringM)); mark.visible = false; scene.add(mark);
   const NA = 9, ag = new T.BufferGeometry(); ag.setAttribute('position', new T.Float32BufferAttribute([-1.5, 0, 1.6, 0, 0, -1.6, 0, 0, .2, 1.5, 0, 1.6, 0, 0, .2, 0, 0, -1.6], 3)); const arrows = new T.InstancedMesh(ag, new T.MeshBasicMaterial({ color: '#ff8a3a', transparent: true, opacity: .9, side: T.DoubleSide, depthWrite: false }), NA); arrows.frustumCulled = false; arrows.visible = false; arrows.renderOrder = 2; scene.add(arrows); const o3 = new T.Object3D();
-  function aim(k) { const p = typeof k === 'string' ? spots[k] : k; F = nav.field(p.x, p.z); mark.position.set(p.x, ground(p.x, p.z), p.z); mark.visible = true; tf = 9; }
+  function aim(k) { const p = typeof k === 'string' ? spots[k] : k; F = guide.set(p.x, p.z); mark.position.set(p.x, ground(p.x, p.z), p.z); mark.visible = true; tf = 9; }
   function unaim() { F = null; route0 = []; mark.visible = arrows.visible = false; }
   function route(c) {
-    const w = nav.path(F, c.x, c.z, 26), pts = [], q = w[Math.min(3, w.length - 1)] || [mark.position.x, mark.position.z]; way = Math.atan2(q[0] - c.x, -(q[1] - c.z)); let px = c.x, pz = c.z, acc = 0; for (const [x, z] of w) { const d = Math.hypot(x - px, z - pz); acc += d; if (acc > 8 && pts.length < NA) { pts.push([x, z]); acc = 0; } px = x; pz = z; }
-    route0 = w; arrows.visible = pts.length > 0; for (let i = 0; i < NA; i++) { if (i < pts.length) { const [x, z] = pts[i], n = pts[i + 1] || w[w.length - 1], p = pts[i - 1] || [c.x, c.z], a = Math.atan2(n[0] - p[0], -(n[1] - p[1])); o3.position.set(x, ground(x, z) + .16, z); o3.rotation.set(0, -a, 0); o3.scale.setScalar(1.25); } else o3.scale.setScalar(0); o3.updateMatrix(); arrows.setMatrixAt(i, o3.matrix); } arrows.instanceMatrix.needsUpdate = true;
+    const fast = c.speed > 3, s = Math.sin(c.psi), k = Math.cos(c.psi), full = guide.route(c, ...(fast ? [(c.u * s + c.v * k) / c.speed, (-c.u * k + c.v * s) / c.speed] : [s, -k])); road = length(c, full); bend = turn(c, full);
+    const w = resample(c, full, 10, NA + 1), pts = w.slice(0, NA), q = w[1] || w[0] || full[0] || [mark.position.x, mark.position.z]; way = Math.atan2(q[0] - c.x, -(q[1] - c.z));
+    route0 = full; arrows.visible = pts.length > 0; for (let i = 0; i < NA; i++) { if (i < pts.length) { const [x, z] = pts[i], n = pts[i + 1] || w[w.length - 1], p = pts[i - 1] || [c.x, c.z], a = Math.atan2(n[0] - p[0], -(n[1] - p[1])); o3.position.set(x, ground(x, z) + .16, z); o3.rotation.set(0, -a, 0); o3.scale.setScalar(1.25); } else o3.scale.setScalar(0); o3.updateMatrix(); arrows.setMatrixAt(i, o3.matrix); } arrows.instanceMatrix.needsUpdate = true;
   }
 
   // --- Экран: всплывашки, карточка выбора, мобила ---
@@ -67,7 +69,7 @@ export function createLife({ scene, world, bank, ground, dmg, audio, save, store
   function drop() { job = null; unaim(); runs.stop(); S.r = clamp(S.r - 3, -100, 100); toast('Слился. Уважение −3', false); close(); }
   function arrive() {
     if (job.go) { const p = job.go; job = null; unaim(); return shop(p, true); }
-    const t = job.t, me = car(); if (!job.leg) { job.leg = 1; const R = job.run = runs.start(t.run, me, spots[t.b]); job.max = job.left = Math.round(R.time * (t.fast || 1)); aim(R.point || t.b); audio.ping(); say(t.who, t.txt); toast(KIND[t.run][0]); return; }
+    const t = job.t, me = car(); if (!job.leg) { job.leg = 1; const R = job.run = runs.start(t.run, me, spots[t.b], (guide.set(spots[t.b].x, spots[t.b].z), length(me, guide.route(me)))); job.max = job.left = Math.round(R.time * (t.fast || 1)); aim(R.point || t.b); audio.ping(); say(t.who, t.txt); toast(KIND[t.run][0]); return; }
     const c = ctx(), R = job.run; runs.stop(); audio.ping(); const why = [R.text + (R.perf > .8 ? ', красавчик.' : R.perf < .3 ? ', это плохо.' : '.'), c.late && 'Опоздал: шансы −15%.', c.broken > .15 && (t.clean ? 'Тачка битая, люди морщатся.' : 'Приехал на битой, доверия меньше.'), c.luck && 'Шаурма греет: +10%.'].filter(Boolean).join(' '), d = Math.round((R.perf - .55) * 55);
     card({ who: `${t.n}. За езду ${d >= 0 ? '+' : '−'}${Math.abs(d)}% к шансам`, title: t.at, text: why, opts: way_out(choose(t, c, (o, r) => { S.luck = Math.max(0, S.luck - 1); S.done++; job = null; unaim(); refill(); if (r === 'cops') hunt(t.n, o.win); else result(r, ...(r === 'win' ? [boost(o.win[0], c.perf), o.win[1]] : o.lose), t.n); })) });
   }
@@ -141,16 +143,17 @@ export function createLife({ scene, world, bank, ground, dmg, audio, save, store
   } day.n = S.inbox.length;
 
   // --- HUD ---
+  const dirs = d => `${Math.max(10, Math.round(d / 10) * 10)} м` + (bend && bend[0] < 160 ? bend[0] < 18 ? `, ${bend[1]}` : `, ${bend[1]} через ${Math.max(10, Math.round(bend[0] / 10) * 10)}` : '');
   let shown = {}; const put = (id, t) => { if (shown[id] !== t) { shown[id] = t; $(id).textContent = t; } };
   function hud() {
-    if (duel.on) { const c = car(), t = duel.text(), g = duel.gate; $('job').hidden = false; $('jobb').hidden = $('chase').hidden = true; $('jobr').hidden = false; put('jobn', t.n); put('jobd', `${Math.round(Math.hypot(g.x - c.x, g.z - c.z) / 10) * 10} м`); put('jobt', t.t); put('jobr', t.gap); $('jobt').classList.toggle('late', !!t.late); $('joba').style.transform = `rotate(${way - c.psi}rad)`; return; }
+    if (duel.on) { const c = car(), t = duel.text(), g = duel.gate; $('job').hidden = false; $('jobb').hidden = $('chase').hidden = true; $('jobr').hidden = false; put('jobn', t.n); put('jobd', dirs(road)); put('jobt', t.t); put('jobr', t.gap); $('jobt').classList.toggle('late', !!t.late); $('joba').style.transform = `rotate(${way - c.psi}rad)`; return; }
     put('cash', rub(S.m)); put('mob', S.inbox.length ? `Мобила ${S.inbox.length}` : 'Мобила'); $('mob').classList.toggle('ring', S.inbox.length > 0); const c = car(), J = $('job'), R = job?.run, t = job && (R?.point || (job.go ? spots[job.go] : spots[job.leg ? job.t.b : job.t.a]));
-    J.hidden = !t || !!chase; if (t && !chase) { const d = F ? nav.dist(F, c.x, c.z) : 0, near = Math.hypot(c.x - t.x, c.z - t.z) < 6.5; put('jobn', near && !(job.leg === 0 && job.t) && !R?.point ? 'Остановись в круге' : t.n); $('jobr').hidden = !R; if (R) { put('jobr', R.text); $('jobb').firstChild.style.transform = `scaleX(${clamp(R.bar, 0, 1)})`; $('jobb').classList.toggle('bad', !!R.bad); } $('jobb').hidden = !R; put('jobd', near ? '' : `${Math.max(10, Math.round(d / 10) * 10)} м`); put('jobt', job.leg ? job.left >= 0 ? `${Math.ceil(job.left)} сек` : 'опаздываешь' : ''); $('jobt').classList.toggle('late', !!job.leg && job.left < 8); $('joba').style.transform = `rotate(${way - c.psi}rad)`; }
+    J.hidden = !t || !!chase; if (t && !chase) { const d = F ? road : 0, near = Math.hypot(c.x - t.x, c.z - t.z) < 6.5; put('jobn', near && !(job.leg === 0 && job.t) && !R?.point ? 'Остановись в круге' : t.n); $('jobr').hidden = !R; if (R) { put('jobr', R.text); $('jobb').firstChild.style.transform = `scaleX(${clamp(R.bar, 0, 1)})`; $('jobb').classList.toggle('bad', !!R.bad); } $('jobb').hidden = !R; put('jobd', near ? '' : dirs(d)); put('jobt', job.leg ? job.left >= 0 ? `${Math.ceil(job.left)} сек` : 'опаздываешь' : ''); $('jobt').classList.toggle('late', !!job.leg && job.left < 8); $('joba').style.transform = `rotate(${way - c.psi}rad)`; }
     $('chase').hidden = !chase || !cops.on; if (cops.on) put('stars', '★'.repeat(cops.level) + '☆'.repeat(4 - cops.level)); if (chase && cops.on) { const bad = cops.caught > .02; put('chn', bad ? 'Держат! Дави газ' : cops.seen ? 'Мусора видят тебя' : cops.met ? 'Потеряли, не светись' : 'Мусора близко'); $('chb').style.transform = `scaleX(${bad ? cops.caught : cops.hidden})`; $('chase').classList.toggle('bad', bad); }
   }
   function update(dt, now) {
     if (duel.on) {
-      const c = car(); if (toastT > 0 && (toastT -= dt * 3) <= 0) $('toast').style.opacity = 0; if (sayT > 0) { sayT = 0; $('say').style.opacity = 0; } api.miss = 0; duel.update(dt, c); if (!duel.on) return; const g = duel.gate; if (F !== duel.F) { F = duel.F; mark.position.set(g.x, 0, g.z); mark.visible = false; tf = 9; }
+      const c = car(); if (toastT > 0 && (toastT -= dt * 3) <= 0) $('toast').style.opacity = 0; if (sayT > 0) { sayT = 0; $('say').style.opacity = 0; } api.miss = 0; duel.update(dt, c); if (!duel.on) return; const g = duel.gate; if (F !== duel.F) { F = guide.set(g.x, g.z, duel.F); mark.position.set(g.x, 0, g.z); mark.visible = false; tf = 9; }
       tf += dt; if (tf > .3) { tf = 0; route(c); } if ((hintT += dt) > .1) { hintT = 0; hud(); } map(c, { path: route0, target: g, rival: duel.ghost, cops: [] }); return;
     }
     const c = car(); S.t += dt; if (S.t > DAY && !chase) { S.t = 0; day(); } if (toastT > 0 && (toastT -= dt) <= 0) $('toast').style.opacity = 0;
@@ -160,7 +163,7 @@ export function createLife({ scene, world, bank, ground, dmg, audio, save, store
       const R = job.run; if (job.leg) { job.left -= dt; runs.update(dt, c, job.left); if (R.extra) { job.left = R.extra; R.extra = 0; } if (R.spotted) { R.spotted = false; hunt('Спалился!', null, null, true); return; } if (R.moved) { R.moved = false; aim(R.point || job.t.b); } if (R.over) return arrive(); }
       if (R?.point?.live && (live += dt) > .6) { live = 0; aim(R.point); } tf += dt; if (tf > .3) { tf = 0; route(c); } ringM.opacity = .6 + .3 * Math.sin(now / 200); const p = R?.point || spots[job.go || (job.leg ? job.t.b : job.t.a)], pick = job.t && !job.leg; if (R?.point?.live) mark.position.set(p.x, ground(p.x, p.z), p.z); if (!R?.point && R?.type !== 'sweep' && Math.hypot(c.x - p.x, c.z - p.z) < 6.5 && c.speed < (pick ? 9 : 2.5)) { shopLock = job.go || ''; arrive(); }
     } else if (!chase) { const k = ['shaurma', 'chaihana', 'tuning'].find(q => Math.hypot(c.x - spots[q].x, c.z - spots[q].z) < 7); if (!k) shopLock = ''; else if (c.speed < 1 && shopLock !== k) { shopLock = k; shop(k); } }
-    if ((hintT += dt) > .1) { hintT = 0; hud(); } const R = runs.now; map(c, { path: chase ? null : route0, target: !chase && job && (R?.point || spots[job.go || (job.leg ? job.t.b : job.t.a)]), rival: runs.riv.on && !R?.done && runs.riv.c, dots: R?.type === 'sweep' ? R.h.filter(h => h[2]) : null, cops: cops.on ? cops.all : traffic.pats.filter(p => p.on), alarm: cops.on && cops.seen });
+    if ((hintT += dt) > .1) { hintT = 0; hud(); } const R = runs.now; map(c, { path: chase ? null : route0, live: !!R?.point?.live, target: !chase && job && (R?.point || spots[job.go || (job.leg ? job.t.b : job.t.a)]), rival: runs.riv.on && !R?.done && runs.riv.c, dots: R?.type === 'sweep' ? R.h.filter(h => h[2]) : null, cops: cops.on ? cops.all : traffic.pats.filter(p => p.on), alarm: cops.on && cops.seen });
   }
   // Прокрутка пальцем: игра бывает повёрнута набок, родная прокрутка там путает оси
   let drag = null; const turned = () => $('game').style.transform !== '';

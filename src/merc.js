@@ -26,6 +26,18 @@ export function soften(g, use, crease = 62, passes = 2) {
   L.push(...keep); const P = new Float32Array(L.length * 9), Q = new Float32Array(L.length * 9); L.forEach(([a, n], i) => { for (let k = 0; k < 3; k++) { a[k].toArray(P, i * 9 + k * 3); n[k].toArray(Q, i * 9 + k * 3); } });
   const o = new T.BufferGeometry(); o.setAttribute('position', new T.BufferAttribute(P, 3)); o.setAttribute('normal', new T.BufferAttribute(Q, 3)); return o;
 }
+// Половина детали рваная, вторая целая: собираю из целой и её отражения. Стык на оси, швов нет
+export function twinHalf(g, s = 1) {
+  const p = g.attributes.position, n = g.attributes.normal, ix = g.index.array, P = [], Q = []; for (let i = 0; i < ix.length; i += 3) { const t = [ix[i], ix[i + 1], ix[i + 2]]; if (t.reduce((a, k) => a + p.getX(k), 0) * s < 0) continue; const v = t.map(k => [Math.max(0, p.getX(k) * s) * s, p.getY(k), p.getZ(k), n.getX(k), n.getY(k), n.getZ(k)]); for (const m of [1, -1]) for (const a of m > 0 ? v : [v[0], v[2], v[1]]) { const mid = Math.abs(a[0]) < 1e-5; P.push(a[0] * m, a[1], a[2]); Q.push(mid ? 0 : a[3] * m, a[4], a[5]); } }
+  const o = new T.BufferGeometry(); o.setAttribute('position', new T.Float32BufferAttribute(P, 3)); o.setAttribute('normal', new T.Float32BufferAttribute(Q, 3)); return o;
+}
+// Выбросить треугольники, у которых все вершины подходят под условие
+export function without(g, f) { const p = g.attributes.position, ix = g.index.array, o = []; for (let i = 0; i < ix.length; i += 3) if (![0, 1, 2].every(k => f(p.getX(ix[i + k]), p.getY(ix[i + k]), p.getZ(ix[i + k])))) o.push(ix[i], ix[i + 1], ix[i + 2]); g.setIndex(o); }
+// Гладкая накладка на стойку: два края, низ и верх, выгиб внутрь салона
+export function pillar(f0, f1, r0, r1, out, side) {
+  const A = 10, B = 14, P = [], I = [], L = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t); for (let j = 0; j <= B; j++) { const t = j / B, f = L(f0, f1, t), r = L(r0, r1, t), c = f.map((v, i) => (v + r[i]) / 2 + out[i]); for (let i = 0; i <= A; i++) { const u = i / A, q = [0, 1, 2].map(k => (1 - u) ** 2 * f[k] + 2 * u * (1 - u) * c[k] + u * u * r[k]); P.push(q[0] * side, q[1], q[2]); } }
+  for (let j = 0; j < B; j++) for (let i = 0; i < A; i++) { const a = j * (A + 1) + i, b = a + A + 1; side > 0 ? I.push(a, a + 1, b, a + 1, b + 1, b) : I.push(a, b, a + 1, a + 1, b, b + 1); } const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); return g;
+}
 // S: описание машины (файл, места деталей, приборы). Каркас один на всех.
 export async function loadCar(S) {
   const url = f => new URL('../assets/' + f, import.meta.url).href, TL = new T.TextureLoader();
@@ -80,6 +92,7 @@ float scr = smoothstep(.66, .98, vD * .70 + sn(vec2(vSp.y * 60., vSp.x * 7. + vS
   // Детали, которые живут отдельно: ось, центр, длина от центра машины
   const parts = {}; for (const [k, home, c, z] of S.parts) { const g = new T.Group(), inn = new T.Group(); g.position.set(...home); inn.position.set(...home.map(v => -v)); g.add(inn); body.add(g); parts[k] = { g, in: inn, home, c: new T.Vector3(...c), z }; }
   for (const k in N) { if (/^([ws]|mir)_/.test(k)) continue; (parts[k.split('~')[0]]?.in || body).add(N[k]); if (/~(lens|taillens|glass)$/.test(k)) N[k].renderOrder = 3; } const wind = N['wind~glass'];
+  S.fix?.(N, { M, std, cabin, use: cabin2.use, cv: canvasTex });
   if (S.trim) body.add(new T.Mesh(mergeGeometries(S.trim()), M.dash));
   // За бамперами: усилитель и радиатор, иначе в дыру видно пустоту
   body.add(new T.Mesh(mergeGeometries(S.steel()), M.disc), new T.Mesh(mergeGeometries(S.fill()), M.mats));
@@ -129,7 +142,7 @@ float scr = smoothstep(.66, .98, vD * .70 + sn(vec2(vSp.y * 60., vSp.x * 7. + vS
   const shadow = new T.Mesh(new T.PlaneGeometry(2.6, S.dim.tail - S.dim.nose + 1.05).rotateX(-Math.PI / 2).translate(0, 0, S.shade || 0), new T.MeshBasicMaterial({ map: shT, transparent: true, depthWrite: false })); shadow.position.y = .025; shadow.renderOrder = 2; root.add(shadow);
   let radioText = '', cab = false; const ang = (f, a0, a1) => -Math.PI * lerp(a0, a1, Math.max(0, Math.min(1, f)));
   const api = {
-    root, body, tris, M, N, parts, wheels, lamp: { hl: 1, hr: 1, tl: 1, tr: 1 }, mirrorT, mirrors, id: S.id, dim: { ...S.dim, front: -WL.front, rear: WL.rear, track: WL.track }, paints: S.paints, eye: new T.Vector3(...S.eye),
+    root, body, tris, M, N, parts, wheels, lamp: { hl: 1, hr: 1, tl: 1, tr: 1 }, mirrorT, mirrors, id: S.id, dim: { ...S.dim, front: -WL.front, rear: WL.rear, track: WL.track }, paints: S.paints, look: S.look, eye: new T.Vector3(...S.eye),
     paint(hex) { M.paint.color.set(hex); }, holdPhone(on) { hands[1].h.visible = hands[1].arm.visible = !on && cab; }, cockpit(on) { cab = on; for (const w of wheels) w.pivot.visible = !on; for (const k in N) if (k.startsWith('trunk~')) N[k].visible = !on; for (const q of hands) q.h.visible = q.arm.visible = on; if (LITE) for (const k of ['console', 'but', 'mike', 'plastic', 'dash', 'door']) if (N[k]) N[k].visible = on; wind.visible = !on; M.glass.opacity = on ? .10 : LITE ? .80 : .62; },
     setRadio(text) { if (text === radioText) return; radioText = text; S.radio.draw(rg, text); radioT.needsUpdate = true; },
     sync(c, y) {
@@ -146,13 +159,13 @@ float scr = smoothstep(.66, .98, vD * .70 + sn(vec2(vSp.y * 60., vSp.x * 7. + vS
 }
 
 const E55 = {
-  id: 'e55', paints: PAINTS55, file: () => import('../assets/e55-model.js'), eye: [-.385, 1.095, .235], dim: { nose: -2.14, tail: 2.48, hw: .87, axle: 1.38, steam: 1.75 }, axle: { track: .722, y: .345, front: -1.36, rear: 1.395 },
+  id: 'e55', paints: PAINTS55, file: () => import('../assets/e55-model.js'), eye: [-.385, 1.152, .250], look: -.140, dim: { nose: -2.14, tail: 2.48, hw: .87, axle: 1.38, steam: 1.75 }, axle: { track: .722, y: .345, front: -1.36, rear: 1.395 },
   parts: [['bf', [0, .45, -1.95], [0, .44, -1.95], -1.95], ['br', [0, .48, 2.15], [0, .48, 2.15], 2.15], ['hood', [0, .985, -.74], [0, .9, -1.4], -1.4], ['trunk', [0, 1.05, 1.82], [0, .9, 2.1], 2.1]],
   steel: () => [box(1.34, .11, .07, .02).translate(0, .50, -1.90), box(1.30, .11, .07, .02).translate(0, .50, 2.24)], fill: () => [box(1.12, .34, .05).translate(0, .55, -1.80), box(1.04, .40, .05).translate(0, .54, 2.12), box(1.2, .10, 1.0).translate(0, .62, -1.35)],
   // Кожух рулевой колонки и заглушка под приборами: у модели там дыра с голыми тягами
-  inner: (x, y, z) => x < .785 && y > .45 && y < .93 && z > -.70 && z < 1.3,
-  trim: () => [box(.215, .150, .03, .012).rotateX(-.28).translate(-.385, .815, -.462), new T.CylinderGeometry(.050, .064, .20, 24).toNonIndexed().rotateX(Math.PI / 2).rotateX(-.275).translate(-.385, .806, -.395)], glowIn: ['#d8d4ff', '#8f86e0'],
-  plate: { text: 'ТЕМА 055', back: [0, .80, 2.44], front: [0, .45, -2.17], on: 'trunk' }, glow: { hy: .655, hz: 2.10, ty: .84, tz: 2.44 }, steer: { at: [-.385, .846, -.275], tilt: -.275, parts: ['s_plastic', 's_chrome'] },
+  inner: (x, y, z) => (x < .785 && y > .45 && y < .93 || x < .779 && y >= .90 && y < .952) && z > -.70 && z < 1.3,
+  trim: () => [box(.215, .150, .03, .012).rotateX(-.28).translate(-.385, .815, -.462), new T.CylinderGeometry(.050, .064, .20, 24).toNonIndexed().rotateX(Math.PI / 2).rotateX(-.275).translate(-.385, .826, -.395)], glowIn: ['#d8d4ff', '#8f86e0'],
+  plate: { text: 'ТЕМА 055', back: [0, .80, 2.44], front: [0, .45, -2.17], on: 'trunk' }, glow: { hy: .655, hz: 2.10, ty: .84, tz: 2.44 }, steer: { at: [-.385, .872, -.275], tilt: -.275, parts: ['s_plastic', 's_chrome'] },
   // Приборы: белые шкалы, сиреневый экран в центре
   cluster: { at: [-.397, .938, -.550], tilt: 0, yaw: -.065, w: .31, back: [[-.175, -.06], [.175, -.06], [.160, .010], [.135, .036], [.105, .052], [.06, .062], [-.06, .062], [-.105, .052], [-.135, .036], [-.160, .010]], dw: .062, px: [1024, 400], speed: [512, 200, .034, .022, 320, [.75, 2.25]], rpm: [836, 210, 0, .038, [.75, 2.05]], disp: [512, 200], lamp: [690, 45], esp: 'ESP', draw(g, w, h) {
     g.clearRect(0, 0, w, h);
@@ -161,6 +174,19 @@ const E55 = {
     g.fillStyle = '#c02010'; g.lineWidth = 9; g.strokeStyle = '#d02818'; g.beginPath(); g.arc(836, 210, 126, Math.PI * (.75 + 1.3 * 6.4 / 7), Math.PI * 2.05); g.stroke(); g.fillStyle = '#333'; g.font = '17px Arial'; g.fillText('×1000/мин', 836, 285); g.strokeStyle = '#16161a'; g.lineCap = 'round'; for (const [a, l, q] of [[-.6, 60, 8], [1.1, 88, 5]]) { g.lineWidth = q; g.beginPath(); g.moveTo(188, 210); g.lineTo(188 + Math.cos(a) * l, 210 + Math.sin(a) * l); g.stroke(); }
   } },
   radio: { px: [512, 256], size: [.165, .0825], at: [-.005, .753, -.397], tilt: -.19, draw(rg, text) { rg.fillStyle = '#0d0b18'; rg.fillRect(0, 0, 512, 256); rg.fillStyle = '#e9e4ff'; rg.textBaseline = 'middle'; rg.font = 'bold 52px Arial'; rg.fillText(text.slice(0, 16), 24, 104); rg.font = '30px Arial'; rg.fillStyle = '#8f83d8'; rg.fillText('AUDIO    FM    CD', 24, 38); rg.fillText('Громкость ▮▮▮▮▮▮▯▯', 24, 206); } },
+  fix(N, { M, std, cabin, use, cv }) {
+    N.s_plastic.geometry = twinHalf(N.s_plastic.geometry);
+    // Решётка у стекла в модели собрана треугольником и смотрится дырой: ровная крышка и мелкая перфорация
+    const top = (x, y, z) => Math.abs(x) < .166 && y > .940 && y < 1.010 && z > -.780 && z < -.546 && y > .9395 + (-.546 - z) * .275 - .012; without(N.plastic.geometry, top);
+    const rr = (w, h, r) => { const s = new T.Shape(), x = w / 2, y = h / 2; s.moveTo(-x + r, -y); s.lineTo(x - r, -y); s.absarc(x - r, -y + r, r, -Math.PI / 2, 0); s.lineTo(x, y - r); s.absarc(x - r, y - r, r, 0, Math.PI / 2); s.lineTo(-x + r, y); s.absarc(-x + r, y - r, r, Math.PI / 2, Math.PI); s.lineTo(-x, -y + r); s.absarc(-x + r, -y + r, r, Math.PI, Math.PI * 1.5); return s; };
+    const lay = (m, w, h, r, t, d, lift) => { const g = new T.ExtrudeGeometry(rr(w - d, h - d, r), { depth: t, bevelEnabled: true, bevelThickness: d / 2, bevelSize: d / 2, bevelSegments: 3, curveSegments: 8 }), q = new T.Mesh(g, m); q.position.set(0, .9775 + lift, -.661); q.rotation.x = -Math.PI / 2 + .264; cabin.add(q); return q; };
+    const uv = (g, k) => { const p = g.attributes.position, u = g.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) * k, p.getY(i) * k); return g; };
+    uv(lay(M.plastic, .362, .246, .022, .003, .004, -.0025).geometry, 5);
+    const [dots] = cv(32, 32, g => { g.fillStyle = '#8a8a90'; g.fillRect(0, 0, 32, 32); g.fillStyle = '#0a0a0b'; for (const [x, y] of [[8, 8], [24, 24]]) { g.beginPath(); g.arc(x, y, 5.2, 0, 7); g.fill(); } }); dots.wrapS = dots.wrapT = T.RepeatWrapping;
+    uv(lay(use(std('#3c3c40', .8, 0, { map: dots, emissive: '#26262b', emissiveIntensity: .8 }), 0), .250, .128, .018, .0012, .0016, .0025).geometry, 130);
+    // Стойки: между кусками обшивки у модели щель на улицу
+    const pm = use(std('#4b4742', .85, 0, { emissive: '#2a2826', emissiveIntensity: .8 }), .35, .05); for (const s of [-1, 1]) cabin.add(new T.Mesh(pillar([.664, .955, -.705], [.536, 1.330, -.170], [.722, .955, -.470], [.612, 1.318, -.085], [-.050, 0, .030], s), pm));
+  },
   mirrors(mirror) {
   mirror(new T.PlaneGeometry(.236, .054), .22, .78, .003, 1.3125, .0930, .04, -.28);
   for (const d of [1, -1]) { const g = new T.CircleGeometry(1, 40), a = g.attributes.position; for (let i = 1; i < a.count; i++) { const x = a.getX(i), y = a.getY(i), k = 1 / Math.pow(x ** 4 + y ** 4, .25); a.setXY(i, x * k * .083, y * k * .056); } mirror(g, d < 0 ? 0 : .64, d < 0 ? .36 : 1, d * .888, .992, .421, 0, -d * .475); }

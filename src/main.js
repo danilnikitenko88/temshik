@@ -145,11 +145,11 @@ function cams(dt, now) {
     if (V.view?.enabled) V.clearViewOffset();
     if (inside) {
       model.root.updateMatrixWorld(); lookY = ease(lookY, clamp(car.beta * .5 + car.r * .10, -.42, .42), 6, dt); v1.copy(model.eye).add(v2.set(-car.ay * .0035, -Math.abs(car.pitch) * .1, -car.ax * .004)); model.body.localToWorld(v1); V.position.copy(v1);
-      V.rotation.set(-.115 + car.pitch * .4, -car.psi - lookY, car.roll * .55, 'YXZ'); fov = 56 + clamp(car.speed / 45, 0, 1) * 7;
+      V.rotation.set((model.look ?? -.115) + car.pitch * .4, -car.psi - lookY, car.roll * .55, 'YXZ'); fov = 56 + clamp(car.speed / 45, 0, 1) * 7;
     } else {
       // Камера смотрит по ходу движения: в заносе машина встаёт к ней боком
       const want = car.psi + (car.reversing ? 0 : car.beta * .62); if (!camT) { camH = want; camT = { d: 5.7 + model.dim.tail - 2.48 }; }
-      const d = Math.atan2(Math.sin(want - camH), Math.cos(want - camH)); const donut = clamp((Math.abs(car.r) - 1.5) / .8, 0, 1) * clamp((9 - car.speed) / 4, 0, 1); camH += d * (1 - Math.exp(-dt * (5.2 - 4.8 * donut))); camT.d = ease(camT.d, 3.02 + model.dim.tail + car.ax * .05 + car.speed * .012, 4, dt);
+      const d = Math.atan2(Math.sin(want - camH), Math.cos(want - camH)); const donut = Math.max(car.whirl, clamp((Math.abs(car.r) - 1.5) / .8, 0, 1) * clamp((9 - car.speed) / 4, 0, 1)); camH += d * (1 - Math.exp(-dt * (5.2 - 4.8 * donut))); camT.d = ease(camT.d, 3.02 + model.dim.tail + car.ax * .05 + car.speed * .012, 4, dt);
       // За спиной стена: камера подъезжает ближе и поднимается над крышей, а не дрожит в стене
       const s = Math.sin(camH), c = Math.cos(camH), full = camT.d, wall = Math.max(.3, cast(world.solids.cell(car.x, car.z), car.x, car.z, -s, c, full + 1.5, 1.2)), aim = Math.min(full, wall);
       camT.l = camT.l === undefined ? aim : ease(camT.l, aim, aim < camT.l ? 9 : 3, dt); const L = Math.min(camT.l, wall), k = clamp((full - L) / (full - 1.4), 0, 1); camT.up = ease(camT.up ?? k, k, 9, dt); const up = camT.up * camT.up * (3 - 2 * camT.up), fw = 3.2 - 1.2 * up;
@@ -170,7 +170,7 @@ let combo = 0, idle = 0, missT = 0, best = save.best || 0, shown = {}; life.onne
 function score(dt) {
   const b = Math.abs(car.beta), spin = !car.dsc && Math.abs(car.r) > 1.4 && car.speed > 1.5, on = spin || b > .2 && b < 1.9 && car.u > 5; if (life.miss) { combo += 140 * life.miss; idle = 0; life.miss = 0; audio.whoosh(); missT = 1; } missT -= dt; if (on) { const c0 = combo; combo += (spin ? Math.max(4, car.speed) * Math.max(.6, b) : car.speed * b) * dt * 12; idle = 0; life.drift(combo - c0); } else idle += dt;
   if (idle > 1.1 && combo) { life.style(combo); if (combo > best) { best = save.best = Math.round(combo); store(); } combo = 0; }
-  $('drift').style.opacity = combo > 30 ? 1 : 0; if (combo > 30) { text('pts', String(Math.round(combo))); text('ang', missT > 0 ? 'впритирку!' : on ? spin && car.speed < 7 ? 'пятак' : `занос ${Math.round(b * 57.3)}°` : 'лови следующий'); } text('best', best ? `Рекорд ${best}` : '');
+  $('drift').style.opacity = combo > 30 ? 1 : 0; if (combo > 30) { text('pts', String(Math.round(combo))); text('ang', missT > 0 ? 'впритирку!' : on ? car.whirl > .5 ? 'волчок' : spin && car.speed < 7 ? 'пятак' : `занос ${Math.round(b * 57.3)}°` : 'лови следующий'); } text('best', best ? `Рекорд ${best}` : '');
 }
 // --- Цикл ---
 let last = 0, frames = 0, ft = 0, slow = 0; const DT = 1 / 240, IDLE = { steer: 0, gas: 0, brake: 0, hand: 0 }, HOLD = { ...IDLE, hand: 1 };
