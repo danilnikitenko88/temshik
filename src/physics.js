@@ -53,7 +53,7 @@ export function createCar(x = 0, z = 0, psi = 0) {
     x, z, psi, u: 0, v: 0, r: 0, delta: 0, steer: 0, gas: 0, brake: 0, hand: 0,
     wr: 0, wf: 0, gear: 1, shift: 0, rpm: 650, ax: 0, ay: 0, beta: 0, speed: 0,
     slipR: 0, slipF: 0, roll: 0, pitch: 0, rollV: 0, pitchV: 0, hit: 0, reversing: false,
-    spinF: 0, spinR: 0, health: 1, tune: 1, spec: CAR, grip: 1, pull: 0, impact: null, assist: 1, drift: 0, bank: 0, dsc: true, dscWork: 0, foot: 0, lim: 0, held: 9, manual: false, kick: 0, blip: 0, absWork: 0, burn: 0, loose: 0, whirl: 0, dir: 1,
+    spinF: 0, spinR: 0, health: 1, tune: 1, spec: CAR, grip: 1, pull: 0, impact: null, assist: 1, drift: 0, bank: 0, dsc: true, dscWork: 0, foot: 0, lim: 0, held: 9, manual: false, kick: 0, blip: 0, absWork: 0, turn: 0, burn: 0, loose: 0, whirl: 0, dir: 1,
   };
 }
 
@@ -113,8 +113,11 @@ function substep(c, inp, dt) {
   const help = fwd * (0.18 + 0.72 * sliding) * (0.25 + 0.75 * care) * (1 - 0.30 * keep);
   // В заносе палец работает мягче, но с запасом хода.
   // Вывернул руль до упора в сторону заноса: колёса стоят там, где рука, на любом газу. Подруливание не спорит
-  const firm = step(0.55, 0.92, into) * step(0.24, 0.44, angle), aid = help * travel * (travel * c.steer < 0 ? 1 - firm : 1), room = lock + 0.11 * sliding * fwd;
-  const want = clamp(c.pull * fwd + aid + c.steer * (room + Math.max(0, 0.62 - room) * firm * sliding), -0.68, 0.68);
+  // Держишь руль в упоре: он крутится дальше, до полного выворота на любой скорости. На ходу это дольше. Отпустил или повёл обратно: быстро возвращается
+  const full = inp.arm && Math.abs(c.steer) > 0.93 ? Math.sign(c.steer) : 0;
+  if (full && c.turn * full >= 0) c.turn = clamp(c.turn + full * dt / (0.35 + 0.048 * spd), -1, 1); else c.turn -= Math.sign(c.turn) * Math.min(Math.abs(c.turn), 5 * dt);
+  const far = Math.abs(c.turn), firm = step(0.55, 0.92, into) * step(0.24, 0.44, angle), aid = help * travel * (travel * c.steer < 0 ? 1 - Math.max(firm, far) : 1), room = lock + 0.11 * sliding * fwd;
+  const want = clamp(c.pull * fwd + aid + c.steer * (room + Math.max(0, 0.62 - room) * firm * sliding) + c.turn * Math.max(0, 0.62 - room) * (1 - firm * sliding), -0.68, 0.68);
   c.delta += clamp(want - c.delta, -C.steerRate * dt, C.steerRate * dt);
 
   // Коробка
@@ -144,8 +147,10 @@ function substep(c, inp, dt) {
   const fzF = Math.max(1500, fzT * C.b / L - tr), fzR = Math.max(1500, fzT * C.a / L + tr);
 
   // Скорости пятен контакта
-  const cs = Math.cos(c.delta), sn = Math.sin(c.delta);
   const vf = c.v + C.a * c.r, vr = c.v - C.b * c.r;
+  // Руль докручен дальше, чем шина может взять: она держит на пределе и скребёт, а не бросает машину прямо
+  const slipA = c.delta - Math.atan2(vf, Math.max(1, Math.abs(c.u))), bitten = c.delta - Math.sign(slipA) * Math.max(0, Math.abs(slipA) - 1.25 * C.peakLat) * far * 0.85 * fwd;
+  const cs = Math.cos(bitten), sn = Math.sin(bitten);
   const lf = c.u * cs + vf * sn, tf = vf * cs - c.u * sn;
   const nf = Math.max(3, Math.abs(lf)), nr = Math.max(3, Math.abs(c.u));
 

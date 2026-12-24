@@ -70,7 +70,7 @@ addEventListener('blur', release); document.addEventListener('visibilitychange',
 const k = (...c) => c.some(x => keys.has(x)) ? 1 : 0;
 function input() {
   if (tilt.on && touch.steer === null) touch.s = tilt.value; const ks = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'), s = touch.s;
-  return { steer: ks || Math.sign(s) * Math.abs(s) ** 1.12, digital: !!keys.size, gas: Math.max(k('KeyW', 'ArrowUp'), ...[...touch.gas.values()].map(g => g[1]), 0), brake: Math.max(k('KeyS', 'ArrowDown'), +(touch.brk.size > 0)), hand: Math.max(k('Space'), +(touch.hnd.size > 0)) };
+  return { steer: ks || Math.sign(s) * Math.abs(s) ** 1.12, digital: !!keys.size, arm: true, gas: Math.max(k('KeyW', 'ArrowUp'), ...[...touch.gas.values()].map(g => g[1]), 0), brake: Math.max(k('KeyS', 'ArrowDown'), +(touch.brk.size > 0)), hand: Math.max(k('Space'), +(touch.hnd.size > 0)) };
 }
 // --- Коробка: автомат сам, ручная по кнопкам. Сцепление выжимает игра ---
 function gearbox() { if (car.spec.stick) { life.toast('На девятке только механика. Автомат будет на бэхе', false); return; } save.manual = car.manual = !car.manual; store(); if (document.body.classList.contains('keys')) life.toast(car.manual ? 'Ручная коробка' : 'Автомат'); }
