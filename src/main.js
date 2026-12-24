@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { createCar, stepCar, collide, SPECS } from './physics.js';
+import { createCar, stepCar, shiftCar, collide, SPECS } from './physics.js';
 import { loadE55 } from './merc.js';
 import { loadE38 } from './bmw.js';
 import { buildWorld, nightEnv } from './world.js';
@@ -25,7 +25,7 @@ const world = buildWorld(scene), audio = createAudio(), SPAWN = [0, 44, 0], cloc
 const CARS = [{ id: 'e55', n: 'E55 AMG', load: loadE55, txt: 'V8 с компрессором, 476 сил. Злой, резкий, срывается сразу.' }, { id: 'e38', n: 'BMW 750iL', load: loadE38, txt: 'V12, 326 сил, длинная база. Плывёт вальяжно, в занос уходит лениво и широко.' }], rigs = {};
 async function rig(id) { if (rigs[id]) return rigs[id]; const m = await CARS.find(q => q.id === id).load(); m.glass = createGlass(renderer, m); m.root.visible = false; scene.add(m.root); single(m.root); m.root.traverse(o => { if (o.isMesh || o.isSprite) o.layers.set(1); if (o.isMesh && !o.renderOrder && !o.material.transparent) o.renderOrder = -2; }); const d = createDamage({ scene, model: m, ground, sound: (p, ev) => audio.wreck(p, ev) }); m.lamp = d.st.lamp; return rigs[id] = { model: m, dmg: d }; }
 let which = CARS.some(q => q.id === save.car) ? save.car : 'e55', { model, dmg } = await rig(which); model.root.visible = true; audio.engine(which);
-const spawn = () => { const c = createCar(...SPAWN); c.spec = SPECS[which]; return c; };
+const spawn = () => { const c = createCar(...SPAWN); c.spec = SPECS[which]; c.manual = !!save.manual; return c; };
 let car = spawn(), mode = 'menu', dsc = save.dsc !== false, inside = !!save.inside, W = 1, H = 1, turned = false, dprMax = Math.min(devicePixelRatio || 1, LITE ? 1.5 : 2), prMax = dprMax, pr = prMax, lvl = 0, y = 0;
 
 // Ступени чёткости: спускаемся, пока езда не станет ровной
@@ -57,7 +57,7 @@ $('game').addEventListener('pointerdown', e => { if (mode !== 'run' || e.pointer
 addEventListener('pointermove', e => { if (e.pointerId !== touch.steer) return; const [x] = local(e), r = SENS[sens()][0]; touch.s = clamp((x - touch.sx) / r, -1, 1); if (Math.abs(x - touch.sx) > r) touch.sx = x - Math.sign(x - touch.sx) * r; });
 for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => { if (e.pointerId === touch.steer) { touch.steer = null; touch.s = 0; $('wheel').classList.remove('on'); } });
 for (const n of ['touchmove', 'gesturestart', 'contextmenu']) document.addEventListener(n, e => e.preventDefault(), { passive: false });
-addEventListener('keydown', e => { if (e.repeat) return; if (!$('setup').hidden) { if (e.code === 'Escape') setup(false); return; } if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (e.code === 'KeyP' || e.code === 'Tab') { e.preventDefault(); if (mode !== 'menu') life.toggle(); return; } if (e.code === 'Escape' && mode === 'sheet') { life.toggle(); return; } if (mode === 'sheet') return; if (mode === 'menu') { if (e.code === 'Enter' && !$('go').hidden && document.activeElement !== $('go')) go(); return; } document.body.classList.add('keys'); keys.add(e.code); ({ KeyT: toggleDsc, KeyC: view, KeyM: radio, KeyR: reset, KeyF: fix, KeyE: wipe })[e.code]?.(); });
+addEventListener('keydown', e => { if (e.repeat) return; if (!$('setup').hidden) { if (e.code === 'Escape') setup(false); return; } if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (e.code === 'KeyP' || e.code === 'Tab') { e.preventDefault(); if (mode !== 'menu') life.toggle(); return; } if (e.code === 'Escape' && mode === 'sheet') { life.toggle(); return; } if (mode === 'sheet') return; if (mode === 'menu') { if (e.code === 'Enter' && !$('go').hidden && document.activeElement !== $('go')) go(); return; } document.body.classList.add('keys'); keys.add(e.code); ({ KeyT: toggleDsc, KeyC: view, KeyM: radio, KeyR: reset, KeyF: fix, KeyE: wipe, KeyG: gearbox, KeyX: () => paddle(1), KeyZ: () => paddle(-1) })[e.code]?.(); });
 addEventListener('keyup', e => keys.delete(e.code));
 const release = () => { keys.clear(); touch.gas.clear(); $('gas').style.setProperty('--f', 0); touch.brk.clear(); touch.hnd.clear(); touch.steer = null; touch.s = 0; document.querySelectorAll('.on').forEach(n => n.classList.remove('on')); };
 addEventListener('blur', release); document.addEventListener('visibilitychange', () => { release(); document.hidden ? audio.suspend() : mode === 'run' && audio.resume(); });
@@ -66,9 +66,13 @@ function input() {
   if (tilt.on && touch.steer === null) touch.s = tilt.value; const ks = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'), s = touch.s;
   return { steer: ks || Math.sign(s) * Math.abs(s) ** 1.12, digital: !!keys.size, gas: Math.max(k('KeyW', 'ArrowUp'), ...[...touch.gas.values()].map(g => g[1]), 0), brake: Math.max(k('KeyS', 'ArrowDown'), +(touch.brk.size > 0)), hand: Math.max(k('Space'), +(touch.hnd.size > 0)) };
 }
+// --- Коробка: автомат сам, ручная по кнопкам. Сцепление выжимает игра ---
+function gearbox() { save.manual = car.manual = !car.manual; store(); if (document.body.classList.contains('keys')) life.toast(car.manual ? 'Ручная коробка' : 'Автомат'); }
+function paddle(d) { if (mode !== 'run') return; if (!car.manual) gearbox(); if (shiftCar(car, d)) navigator.vibrate?.(12); }
+for (const [id, f] of [['up', () => paddle(1)], ['dn', () => paddle(-1)], ['box', () => mode === 'run' && gearbox()]]) { const b = $(id), off = () => b.classList.remove('on'); b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); b.classList.add('on'); f(); }); for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, off); }
 // --- Руль пальцем или наклоном ---
 const tilt = createTilt({ turned: () => turned, full: () => SENS[sens()][1], want: () => !!save.tilt, setWant: v => { save.tilt = v; store(); }, say: t => { $('tiltmsg').textContent = t; if (mode === 'run' && t) life.toast(t); }, show: () => showTilt() });
-function showTilt() { $('tiltbox').hidden = !tilt.possible; for (const b of $('tilt').children) b.setAttribute('aria-pressed', !!save.tilt === (b.dataset.t === '1')); }
+function showTilt() { document.body.classList.toggle('tilted', tilt.possible && !!save.tilt); $('tiltbox').hidden = !tilt.possible; for (const b of $('tilt').children) b.setAttribute('aria-pressed', !!save.tilt === (b.dataset.t === '1')); }
 $('tilt').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.t === '1') tilt.start(); else { tilt.stop(); touch.s = 0; } }; showTilt(); if (tilt.possible) tilt.resume();
 function showSens() { [...$('sens').children].forEach((n, i) => n.classList.toggle('full', i <= sens())); $('less').disabled = sens() === 0; $('more').disabled = sens() === 4; $('senst').textContent = ['Очень мягко', 'Мягко', 'Чутко', 'Резко', 'Очень резко'][sens()]; }
 const turnSens = d => { save.sens = clamp(sens() + d, 0, 4); store(); showSens(); }; $('less').onclick = () => turnSens(-1); $('more').onclick = () => turnSens(1); showSens();
@@ -184,7 +188,7 @@ function frame(now) {
   requestAnimationFrame(frame); if (half && (skip = !skip)) return; const raw = (now - last) / 1000; last = now; const dt = clock(raw);
   if (mode === 'sheet') { car.gas = 0; audio.update(car, inside); } else { tick(dt, now, mode === 'run' ? input() : IDLE); if (mode === 'run') life.update(dt, now); } { const on = mode === 'sheet' && !$('phone').hidden; phone.update(on, W, H); model.holdPhone(phone.k > .02); } cams(mode === 'sheet' ? .0001 : dt, now);
   if (!$('setup').hidden) $('demo').style.transform = `rotate(${(tilt.on ? tilt.value : 0) * 110}deg)`;
-  if (mode === 'run') { text('kmh', String(Math.round(car.speed * 3.6))); text('gear', car.reversing ? 'R' : String(car.gear)); text('radio', audio.title); $('dsc').classList.toggle('work', car.dscWork > .4 && now % 240 < 130); $('speed').style.opacity = inside ? 0 : 1; $('rpm').firstChild.style.transform = `scaleX(${car.rpm / (car.spec.redline + 100)})`; $('wheel').firstChild.style.transform = `rotate(${touch.s * 110}deg)`; }
+  if (mode === 'run') { text('kmh', String(Math.round(car.speed * 3.6))); const G = car.reversing ? 'R' : (car.manual ? 'M' : 'D') + car.gear; text('gear', G); text('box', G); $('shift').classList.toggle('man', car.manual); $('up').classList.toggle('hot', car.manual && car.gear < 5 && car.rpm > car.spec.redline * .92); text('radio', audio.title); $('dsc').classList.toggle('work', car.dscWork > .4 && now % 240 < 130); $('speed').style.opacity = inside ? 0 : 1; $('rpm').firstChild.style.transform = `scaleX(${car.rpm / (car.spec.redline + 100)})`; $('wheel').firstChild.style.transform = `rotate(${touch.s * 110}deg)`; }
   { const d = mode === 'sheet' ? 0 : dt; world.snow(camera); weather.update(camera, car, model.dim, y, d, H * pr, (model.lamp.hl + model.lamp.hr) / 2); glassy(d); } if (again) { again = false; resize(); } cull(camera.position.x, camera.position.z); renderer.render(scene, camera); mirrors(); phone.render();
   // Не тянет: снижаем разрешение, а не плавность
   if (raw < .2 && mode === 'run') { quick = Math.min(quick, raw); if (frames && raw > ft / frames * 1.6) slow++; ft += raw; if (++frames === 90) { quality(90 / ft, slow); frames = ft = slow = 0; quick = 1; } }

@@ -27,12 +27,20 @@ const ease = (x, y, k, dt) => x + (y - x) * (1 - Math.exp(-k * dt));
 // Сцепление растёт до пика, потом плавно падает: занос держится, а не срывается.
 const grip = s => s < 1 ? s * (1.5 - 0.5 * s * s) : 1 - 0.16 * step(1, 5, s);
 
+// С какой скорости (м/с) автомат в заносе готов уйти на следующую передачу
+const SLIDE = [0, 0, 5.5, 15, 24, 33];
+// Ручное переключение. Вниз не пустит, если мотор перекрутит
+export function shiftCar(c, d) {
+  const C = c.spec, g = c.gear + d; if (c.reversing || g < 1 || g > 5) return false;
+  if (d < 0 && c.speed / C.R * 9.55 * C.gears[g] > C.redline * 1.04) return false;
+  c.gear = g; c.shift = 0.09 * C.shiftT; c.lim = c.held = 0; return true;
+}
 export function createCar(x = 0, z = 0, psi = 0) {
   return {
     x, z, psi, u: 0, v: 0, r: 0, delta: 0, steer: 0, gas: 0, brake: 0, hand: 0,
     wr: 0, wf: 0, gear: 1, shift: 0, rpm: 650, ax: 0, ay: 0, beta: 0, speed: 0,
     slipR: 0, slipF: 0, roll: 0, pitch: 0, rollV: 0, pitchV: 0, hit: 0, reversing: false,
-    spinF: 0, spinR: 0, health: 1, tune: 1, spec: CAR, grip: 1, pull: 0, impact: null, assist: 1, drift: 0, bank: 0, dsc: true, dscWork: 0, foot: 0, lim: 0,
+    spinF: 0, spinR: 0, health: 1, tune: 1, spec: CAR, grip: 1, pull: 0, impact: null, assist: 1, drift: 0, bank: 0, dsc: true, dscWork: 0, foot: 0, lim: 0, held: 9, manual: false,
   };
 }
 
@@ -89,12 +97,18 @@ function substep(c, inp, dt) {
   if (c.shift > 0) c.shift = Math.max(0, c.shift - dt);
   const ratio = c.reversing ? -C.reverse : C.gears[c.gear];
   const wheelRpm = Math.abs(c.wr * ratio) * 9.55;
-  if (!c.reversing && c.shift === 0) {
+  c.held += dt;
+  if (c.manual) { if (spd < 0.8 && c.gas < 0.1 && c.gear > 1) c.gear = 1; }   // ручной режим: сам только встаёт на первую, когда остановился
+  else if (!c.reversing && c.shift === 0) {
     // Автомат смотрит на педаль: чуть нажал, переключает рано, в пол, крутит до отсечки. foot помнит газ, чтобы сброс в повороте не дёргал коробку
     const road = Math.max(0, spd) / C.R * 9.55, drift = Math.abs(c.beta) > 0.2 || c.hand > 0.1, G = C.gears, f = c.foot;
-    const up = drift ? 6050 : 2300 + 3750 * Math.pow(f, 1.2), down = drift ? 2300 + 1500 * c.gas : 1200 + 2800 * Math.pow(f, 1.5), roll = drift ? Math.max(road, Math.abs(c.wr) * 9.55) : road;
-    if (c.gear < 5 && c.brake < 0.1 && wheelRpm > up * RL && (road * G[c.gear] > up * 0.76 * RL || c.lim > 0.3 && road * G[c.gear + 1] > (c.gear > 1 ? 3200 : 1900) * RL)) { c.gear++; c.shift = 0.16 * C.shiftT; c.lim = 0; }
-    else if (c.gear > 1 && c.hand < 0.1 && roll * G[c.gear - 1] < down * RL) { c.gear--; c.shift = 0.12 * C.shiftT; }
+    const up = 2300 + 3750 * Math.pow(f, 1.2), down = 1200 + 2800 * Math.pow(f, 1.5), go = (d, t) => { c.gear += d; c.shift = t * C.shiftT; c.lim = c.held = 0; };
+    if (drift) {
+      // В заносе колёса крутятся быстрее машины. Упёрся в отсечку: следующая, и держим её, а не скачем туда-обратно
+      if (c.gear < 5 && c.brake < 0.1 && c.lim > 0.10 && spd > SLIDE[c.gear + 1]) go(1, 0.10);
+      else if (c.gear > 1 && c.hand < 0.1 && c.held > 1 && (wheelRpm < 1500 * RL && road * G[c.gear] < 1900 * RL || spd < SLIDE[c.gear] * 0.55)) go(-1, 0.10);
+    } else if (c.gear < 5 && c.brake < 0.1 && wheelRpm > up * RL && road * G[c.gear] > up * 0.76 * RL) go(1, 0.16);
+    else if (c.gear > 1 && c.hand < 0.1 && c.held > 0.5 && road * G[c.gear - 1] < down * RL) go(-1, 0.12);
   }
   c.foot = ease(c.foot, c.gas, c.gas > c.foot ? 7 : 0.8, dt); c.lim = c.gas > 0.4 && wheelRpm > 5900 * RL ? c.lim + dt : 0;
   // На ручнике колёса отцеплены, и мотор крутится от газа вхолостую
@@ -127,7 +141,10 @@ function substep(c, inp, dt) {
   c.dscWork = ease(c.dscWork, on1 * Math.max((1 - tc) * c.gas, (1 - abs) * c.brake) > 0.12 ? 1 : 0, 14, dt);
   // В заносе полпедали хватает, чтобы колёса шлифовали: иначе занос гаснет, хотя газ нажат
   const push = c.reversing ? c.gas : c.gas + (1 - c.gas) * 0.55 * sliding * c.drift * step(0.2, 0.5, c.gas) + 0.45 * keep;
-  const drive = tc * c.health * engineTorque(C, c.rpm) * (1 - step(C.vmax - 2, C.vmax, c.u)) * push * ratio * 0.88 * clutch * (c.reversing ? step(-11, -7, c.u) : 1);
+  // Тяги хватает, чтобы держать пробуксовку на любой передаче, но не раскручивать колёса без конца
+  const fast = Math.abs(c.wr) * C.R - Math.abs(c.u), need = 1.22 * fzR * C.muR * c.grip * C.R / (C.torque * C.power * 0.88 * Math.abs(ratio));
+  const hold = 1 + clamp(need - 1, 0, 1) * sliding * c.drift * step(0.3, 0.6, c.gas) * (1 - step(6, 13, fast)) * (c.reversing ? 0 : 1);
+  const drive = hold * tc * c.health * engineTorque(C, c.rpm) * (1 - step(C.vmax - 2, C.vmax, c.u)) * push * ratio * 0.88 * clutch * (c.reversing ? step(-11, -7, c.u) : 1);
   const drag = -c.wr * (3 + 0.22 * ratio * ratio * (1 - c.gas) * clutch);
   const kF = 1.5 * fzF * C.muF * c.grip / C.peakLong * C.R * C.R / nf;
   const kR = 1.5 * fzR * C.muR * c.grip / C.peakLong * C.R * C.R / nr;
